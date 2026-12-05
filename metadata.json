@@ -1,0 +1,8 @@
+{
+  "name": "Remix Cinezo Stream",
+  "description": "A modern, Apple-styled cinematic platform delivering ad-free movies and series seamlessly from integrated data sources.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

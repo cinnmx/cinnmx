@@ -1,0 +1,88 @@
+export type MediaKind = 'series' | 'movie' | 'anime';
+
+export type NavSection = 'home' | 'series' | 'movies' | 'anime' | 'watchlist';
+
+export interface MediaItem {
+  /** Stable unique identifier used in routing & watchlist (e.g. tv-82, mv-tt1375666, an-16498) */
+  uid: string;
+  kind: MediaKind;
+  /** Distinguishes single-feature anime films from episodic anime series */
+  isFeatureFilm: boolean;
+  title: string;
+  originalTitle?: string;
+  arabicHint?: string;
+  overview: string;
+  poster: string | null;
+  backdrop: string | null;
+  logo?: string | null;
+  year: string;
+  rating: number | null;
+  runtimeMinutes: number | null;
+  runtimeLabel?: string;
+  genres: string[];
+  /** Internal numeric catalog IDs used silently for enrichment & playback */
+  tvmazeId?: number;
+  imdbId?: string;
+  anilistId?: number;
+  playId?: number;
+  trailerKey?: string;
+  network?: string;
+  status?: string;
+  language?: string;
+  popularity?: number;
+  episodeCount?: number;
+  accentTone?: string;
+}
+
+export interface EpisodeItem {
+  id: string;
+  season: number;
+  number: number;
+  title: string;
+  overview: string;
+  still: string | null;
+  runtimeMinutes: number | null;
+  airdate?: string;
+  rating?: number | null;
+}
+
+export interface SeasonGroup {
+  season: number;
+  label: string;
+  episodes: EpisodeItem[];
+}
+
+export interface CastMember {
+  id: string;
+  name: string;
+  role?: string;
+  photo: string | null;
+}
+
+export interface MediaDetail extends MediaItem {
+  seasons: SeasonGroup[];
+  cast: CastMember[];
+  directors: string[];
+  country?: string;
+  premiered?: string;
+  ended?: string;
+  related: MediaItem[];
+}
+
+export interface ContinueWatchingEntry {
+  item: MediaItem;
+  season?: number;
+  episode?: number;
+  episodeTitle?: string;
+  episodeStill?: string | null;
+  updatedAt: number;
+  progress: number;
+}
+
+export interface PlaybackState {
+  item: MediaItem;
+  season: number;
+  episode: number;
+  episodeTitle?: string;
+  seasons?: SeasonGroup[];
+}
