@@ -18,7 +18,7 @@ interface MediaCardProps {
   className?: string;
 }
 
-export const MediaCard: React.FC<MediaCardProps> = ({
+export const MediaCard: React.FC<MediaCardProps> = React.memo(({
   item,
   variant = 'poster',
   rank,
@@ -273,7 +273,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
       </div>
     </article>
   );
-};
+});
 
 interface ContinueCardProps {
   entry: ContinueWatchingEntry;
@@ -283,7 +283,7 @@ interface ContinueCardProps {
   onRemove: (uid: string) => void;
 }
 
-export const ContinueWatchingCard: React.FC<ContinueCardProps> = ({
+export const ContinueWatchingCard: React.FC<ContinueCardProps> = React.memo(({
   entry,
   lang = 'ar',
   onResume,
@@ -358,4 +358,4 @@ export const ContinueWatchingCard: React.FC<ContinueCardProps> = ({
       </div>
     </article>
   );
-};
+});

@@ -1,20 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { MotionConfig } from 'motion/react';
-import { BrowseView } from './components/BrowseView';
-import { CinemaPlayer } from './components/CinemaPlayer';
-import { DetailView } from './components/DetailView';
-import { DownloadSheet } from './components/DownloadSheet';
-import { DownloadsView } from './components/DownloadsView';
 import { HeroShowcase } from './components/HeroShowcase';
 import { ContinueWatchingCard, MediaCard } from './components/MediaCard';
 import { MobileBottomBar } from './components/MobileBottomBar';
 import { PWABanner } from './components/PWABanner';
-import { SearchOverlay } from './components/SearchOverlay';
-import { SettingsView } from './components/SettingsView';
-import { ShelfRow, ShelfSkeleton } from './components/ShelfRow';
+import { ShelfRow } from './components/ShelfRow';
 import { SpotlightBanner } from './components/SpotlightBanner';
 import { TopNav } from './components/TopNav';
-import { WatchlistView } from './components/WatchlistView';
 import { getStrings } from './data/i18n';
 import {
   applyDocumentLocale,
@@ -30,18 +23,18 @@ import {
   fetchTVMazeTodaySchedule,
   fetchTopMovies,
   fetchTrendingSeries,
+  getInstantHomeCatalog,
   loadHomeCatalog,
   type HomeCatalogData,
 } from './services/mediaCatalog';
+import { makeOfflineId, useOfflineLibrary } from './services/offlineLibrary';
 import { ensureStreamConfig } from './services/playbackEngine';
 import {
   episodeKey,
   loadContinueWatching,
-  loadDownloads,
   loadWatchedEpisodes,
   loadWatchlist,
   saveContinueWatching,
-  saveDownloads,
   saveWatchedEpisodes,
   saveWatchlist,
 } from './services/userLibrary';
@@ -49,12 +42,37 @@ import type {
   AppLanguage,
   AppSettings,
   ContinueWatchingEntry,
-  DownloadEntry,
   MediaItem,
   NavSection,
+  OfflineDownloadRecord,
   PlaybackState,
   SeasonGroup,
 } from './types/media';
+
+const BrowseView = lazy(() =>
+  import('./components/BrowseView').then((m) => ({ default: m.BrowseView }))
+);
+const CinemaPlayer = lazy(() =>
+  import('./components/CinemaPlayer').then((m) => ({ default: m.CinemaPlayer }))
+);
+const DetailView = lazy(() =>
+  import('./components/DetailView').then((m) => ({ default: m.DetailView }))
+);
+const DownloadSheet = lazy(() =>
+  import('./components/DownloadSheet').then((m) => ({ default: m.DownloadSheet }))
+);
+const DownloadsView = lazy(() =>
+  import('./components/DownloadsView').then((m) => ({ default: m.DownloadsView }))
+);
+const SearchOverlay = lazy(() =>
+  import('./components/SearchOverlay').then((m) => ({ default: m.SearchOverlay }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const WatchlistView = lazy(() =>
+  import('./components/WatchlistView').then((m) => ({ default: m.WatchlistView }))
+);
 
 const HOME_GENRES: Array<{
   ar: string;
@@ -122,10 +140,8 @@ export function App() {
     applyDocumentLocale(settings.language);
   }, [settings.language]);
 
-  // Catalog state
-  const [homeData, setHomeData] = useState<HomeCatalogData | null>(null);
-  const [homeLoading, setHomeLoading] = useState(true);
-  const [homeError, setHomeError] = useState(false);
+  // Instant 0ms Home catalog hydration, followed by silent background refresh
+  const [homeData, setHomeData] = useState<HomeCatalogData>(() => getInstantHomeCatalog());
 
   const [seriesCatalog, setSeriesCatalog] = useState<MediaItem[]>([]);
   const [seriesSchedule, setSeriesSchedule] = useState<MediaItem[]>([]);
@@ -145,7 +161,7 @@ export function App() {
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
   const [downloadReq, setDownloadReq] = useState<DownloadRequest | null>(null);
 
-  // User library
+  // User library & IndexedDB offline downloads
   const [watchlist, setWatchlist] = useState<MediaItem[]>(() => loadWatchlist());
   const [continueWatching, setContinueWatching] = useState<ContinueWatchingEntry[]>(() =>
     loadContinueWatching()
@@ -153,7 +169,15 @@ export function App() {
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, string[]>>(() =>
     loadWatchedEpisodes()
   );
-  const [downloads, setDownloads] = useState<DownloadEntry[]>(() => loadDownloads());
+  const {
+    records: offlineRecords,
+    activeDownloads,
+    totalUsedBytes,
+    pauseDownload,
+    resumeDownload,
+    removeDownload,
+    clearAll: clearAllOfflineDownloads,
+  } = useOfflineLibrary();
 
   // Minimal floating toast
   const [toast, setToast] = useState<string | null>(null);
@@ -172,10 +196,8 @@ export function App() {
     saveSettings(next);
   }, []);
 
-  // Preload stream configuration silently & load Home catalog
+  // Silent background refresh for Home catalog & stream config
   const bootstrapHome = useCallback(async () => {
-    setHomeLoading(true);
-    setHomeError(false);
     ensureStreamConfig().catch(() => {
       // silent
     });
@@ -183,9 +205,7 @@ export function App() {
       const data = await loadHomeCatalog();
       setHomeData(data);
     } catch {
-      setHomeError(true);
-    } finally {
-      setHomeLoading(false);
+      // keep instant curated/cached catalog cleanly
     }
   }, []);
 
@@ -479,7 +499,8 @@ export function App() {
       season?: number,
       episode?: number,
       episodeTitle?: string,
-      seasons?: SeasonGroup[]
+      seasons?: SeasonGroup[],
+      offlineDownloadId?: string
     ) => {
       const existing = continueWatching.find((e) => e.item.uid === item.uid);
       const targetSeason = item.isFeatureFilm ? 1 : season ?? existing?.season ?? 1;
@@ -489,6 +510,13 @@ export function App() {
         (existing?.season === targetSeason && existing?.episode === targetEpisode
           ? existing.episodeTitle
           : undefined);
+
+      let resolvedOfflineId = offlineDownloadId;
+      if (!resolvedOfflineId && typeof navigator !== 'undefined' && !navigator.onLine) {
+        const expectedId = makeOfflineId(item.uid, item.isFeatureFilm, targetSeason, targetEpisode);
+        const hit = offlineRecords.find((r) => r.id === expectedId && r.status === 'completed');
+        if (hit) resolvedOfflineId = hit.id;
+      }
 
       const epStill = seasons
         ?.find((s) => s.season === targetSeason)
@@ -501,9 +529,24 @@ export function App() {
         episode: targetEpisode,
         episodeTitle: targetTitle,
         seasons,
+        offlineDownloadId: resolvedOfflineId,
       });
     },
-    [continueWatching, recordContinueWatching]
+    [continueWatching, offlineRecords, recordContinueWatching]
+  );
+
+  const handlePlayOfflineRecord = useCallback(
+    (record: OfflineDownloadRecord) => {
+      handleStartPlayback(
+        record.item,
+        record.season ?? 1,
+        record.episode ?? 1,
+        record.episodeTitle,
+        undefined,
+        record.id
+      );
+    },
+    [handleStartPlayback]
   );
 
   const handleResumeEntry = useCallback(
@@ -519,11 +562,17 @@ export function App() {
   );
 
   const handleChangeEpisodeInPlayer = useCallback(
-    (season: number, episode: number, episodeTitle?: string, still?: string | null) => {
+    (
+      season: number,
+      episode: number,
+      episodeTitle?: string,
+      still?: string | null,
+      offlineDownloadId?: string
+    ) => {
       setPlayback((prev) => {
         if (!prev) return prev;
         recordContinueWatching(prev.item, season, episode, episodeTitle, still);
-        return { ...prev, season, episode, episodeTitle };
+        return { ...prev, season, episode, episodeTitle, offlineDownloadId };
       });
     },
     [recordContinueWatching]
@@ -564,27 +613,11 @@ export function App() {
     []
   );
 
-  const handleRecordDownloads = useCallback((newEntries: DownloadEntry[]) => {
-    setDownloads((prev) => {
-      const next = [...newEntries, ...prev].slice(0, 80);
-      saveDownloads(next);
-      return next;
-    });
-  }, []);
-
-  const handleRemoveDownload = useCallback((id: string) => {
-    setDownloads((prev) => {
-      const next = prev.filter((d) => d.id !== id);
-      saveDownloads(next);
-      return next;
-    });
-  }, []);
-
   const handleClearDownloads = useCallback(() => {
-    setDownloads([]);
-    saveDownloads([]);
-    notify(strings.settings.clearDownloads);
-  }, [notify, strings.settings.clearDownloads]);
+    void clearAllOfflineDownloads().then(() => {
+      notify(strings.settings.clearDownloads);
+    });
+  }, [clearAllOfflineDownloads, notify, strings.settings.clearDownloads]);
 
   const handleExportBackup = useCallback(() => {
     const payload = {
@@ -592,7 +625,15 @@ export function App() {
       settings,
       watchlist,
       continueWatching,
-      downloads,
+      offlineDownloads: offlineRecords.map((r) => ({
+        id: r.id,
+        uid: r.item.uid,
+        title: r.item.title,
+        season: r.season,
+        episode: r.episode,
+        quality: r.quality,
+        status: r.status,
+      })),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const href = URL.createObjectURL(blob);
@@ -604,7 +645,7 @@ export function App() {
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(href), 1500);
     notify(strings.settings.exportBackup);
-  }, [settings, watchlist, continueWatching, downloads, notify, strings.settings.exportBackup]);
+  }, [settings, watchlist, continueWatching, offlineRecords, notify, strings.settings.exportBackup]);
 
   const handlePickGenre = useCallback((genre: string, target: 'series' | 'movies' = 'movies') => {
     setSection(target);
@@ -642,7 +683,7 @@ export function App() {
           {section === 'home' && (
             <>
               <HeroShowcase
-                items={homeData?.heroItems ?? []}
+                items={homeData.heroItems}
                 watchlistIds={watchlistIds}
                 lang={lang}
                 showRatings={settings.showRatings}
@@ -653,28 +694,7 @@ export function App() {
               />
 
               <div className="relative z-10 -mt-4 sm:-mt-8 pb-24 space-y-12 sm:space-y-16">
-                {homeError ? (
-                  <div className="max-w-md mx-auto px-4 py-20 text-center">
-                    <p className="text-lg font-semibold text-[#f5f5f7]">
-                      {strings.home.loadErrorTitle}
-                    </p>
-                    <p className="mt-2 text-sm text-[#86868b]">{strings.home.loadErrorDesc}</p>
-                    <button
-                      type="button"
-                      onClick={bootstrapHome}
-                      className="mt-6 h-10 px-6 rounded-xl bg-[#f5f5f7] text-[#08080a] text-sm font-semibold hover:bg-white transition-colors cursor-pointer"
-                    >
-                      {strings.home.retry}
-                    </button>
-                  </div>
-                ) : homeLoading || !homeData ? (
-                  <div className="pt-8 space-y-14">
-                    <ShelfSkeleton variant="landscape" count={4} />
-                    <ShelfSkeleton variant="poster" count={7} />
-                    <ShelfSkeleton variant="poster" count={7} />
-                  </div>
-                ) : (
-                  <>
+                <>
                     {continueWatching.length > 0 && (
                       <ShelfRow
                         title={strings.home.continueWatching}
@@ -892,111 +912,115 @@ export function App() {
                       ))}
                     </ShelfRow>
                   </>
-                )}
               </div>
             </>
           )}
 
-          {section === 'series' && (
-            <BrowseView
-              title={strings.browse.seriesTitle}
-              subtitle={strings.browse.seriesSubtitle}
-              items={seriesCatalog}
-              todaySchedule={seriesSchedule}
-              loading={seriesLoading}
-              loadingMore={seriesLoadingMore}
-              canLoadMore={seriesCatalog.length > 0 && seriesPage < 12}
-              onLoadMore={handleLoadMoreSeries}
-              initialGenre={browseGenre}
-              lang={lang}
-              cardDensity={settings.cardDensity}
-              showRatings={settings.showRatings}
-              watchlistIds={watchlistIds}
-              onSelect={openDetail}
-              onQuickPlay={(m) => handleStartPlayback(m)}
-              onToggleWatchlist={handleToggleWatchlist}
-            />
-          )}
+          <Suspense
+            fallback={
+              <div className="pt-32 pb-24 flex items-center justify-center">
+                <Loader2 className="w-6 h-6 text-[#0a84ff] animate-spin" />
+              </div>
+            }
+          >
+            {section === 'series' && (
+              <BrowseView
+                title={strings.browse.seriesTitle}
+                subtitle={strings.browse.seriesSubtitle}
+                items={seriesCatalog}
+                todaySchedule={seriesSchedule}
+                loading={seriesLoading}
+                loadingMore={seriesLoadingMore}
+                canLoadMore={seriesCatalog.length > 0 && seriesPage < 12}
+                onLoadMore={handleLoadMoreSeries}
+                initialGenre={browseGenre}
+                lang={lang}
+                cardDensity={settings.cardDensity}
+                showRatings={settings.showRatings}
+                watchlistIds={watchlistIds}
+                onSelect={openDetail}
+                onQuickPlay={(m) => handleStartPlayback(m)}
+                onToggleWatchlist={handleToggleWatchlist}
+              />
+            )}
 
-          {section === 'movies' && (
-            <BrowseView
-              title={strings.browse.moviesTitle}
-              subtitle={strings.browse.moviesSubtitle}
-              items={moviesCatalog}
-              loading={moviesLoading}
-              initialGenre={browseGenre}
-              lang={lang}
-              cardDensity={settings.cardDensity}
-              showRatings={settings.showRatings}
-              watchlistIds={watchlistIds}
-              onSelect={openDetail}
-              onQuickPlay={(m) => handleStartPlayback(m)}
-              onToggleWatchlist={handleToggleWatchlist}
-            />
-          )}
+            {section === 'movies' && (
+              <BrowseView
+                title={strings.browse.moviesTitle}
+                subtitle={strings.browse.moviesSubtitle}
+                items={moviesCatalog}
+                loading={moviesLoading}
+                initialGenre={browseGenre}
+                lang={lang}
+                cardDensity={settings.cardDensity}
+                showRatings={settings.showRatings}
+                watchlistIds={watchlistIds}
+                onSelect={openDetail}
+                onQuickPlay={(m) => handleStartPlayback(m)}
+                onToggleWatchlist={handleToggleWatchlist}
+              />
+            )}
 
-          {section === 'anime' && (
-            <BrowseView
-              title={strings.browse.animeTitle}
-              subtitle={strings.browse.animeSubtitle}
-              items={animeCatalog}
-              loading={animeLoading}
-              initialGenre={browseGenre}
-              lang={lang}
-              cardDensity={settings.cardDensity}
-              showRatings={settings.showRatings}
-              watchlistIds={watchlistIds}
-              onSelect={openDetail}
-              onQuickPlay={(m) => handleStartPlayback(m)}
-              onToggleWatchlist={handleToggleWatchlist}
-            />
-          )}
+            {section === 'anime' && (
+              <BrowseView
+                title={strings.browse.animeTitle}
+                subtitle={strings.browse.animeSubtitle}
+                items={animeCatalog}
+                loading={animeLoading}
+                initialGenre={browseGenre}
+                lang={lang}
+                cardDensity={settings.cardDensity}
+                showRatings={settings.showRatings}
+                watchlistIds={watchlistIds}
+                onSelect={openDetail}
+                onQuickPlay={(m) => handleStartPlayback(m)}
+                onToggleWatchlist={handleToggleWatchlist}
+              />
+            )}
 
-          {section === 'watchlist' && (
-            <WatchlistView
-              watchlist={watchlist}
-              continueWatching={continueWatching}
-              lang={lang}
-              cardDensity={settings.cardDensity}
-              showRatings={settings.showRatings}
-              onSelect={openDetail}
-              onQuickPlay={(m) => handleStartPlayback(m)}
-              onResume={handleResumeEntry}
-              onRemoveContinue={handleRemoveContinue}
-              onClearContinue={handleClearContinue}
-              onToggleWatchlist={handleToggleWatchlist}
-              onExplore={() => handleNavigate('home')}
-            />
-          )}
+            {section === 'watchlist' && (
+              <WatchlistView
+                watchlist={watchlist}
+                continueWatching={continueWatching}
+                lang={lang}
+                cardDensity={settings.cardDensity}
+                showRatings={settings.showRatings}
+                onSelect={openDetail}
+                onQuickPlay={(m) => handleStartPlayback(m)}
+                onResume={handleResumeEntry}
+                onRemoveContinue={handleRemoveContinue}
+                onClearContinue={handleClearContinue}
+                onToggleWatchlist={handleToggleWatchlist}
+                onExplore={() => handleNavigate('home')}
+              />
+            )}
 
-          {section === 'downloads' && (
-            <DownloadsView
-              downloads={downloads}
-              lang={lang}
-              onSelectMedia={openDetail}
-              onOpenDownloadForEntry={(entry) =>
-                handleOpenDownload(entry.item, {
-                  mode: entry.kind === 'season-pack' ? 'season' : 'episode',
-                  season: entry.season ?? 1,
-                  episode: entry.episode ?? 1,
-                })
-              }
-              onRemoveEntry={handleRemoveDownload}
-              onClearAll={handleClearDownloads}
-              onExplore={() => handleNavigate('home')}
-            />
-          )}
+            {section === 'downloads' && (
+              <DownloadsView
+                records={offlineRecords}
+                totalUsedBytes={totalUsedBytes}
+                lang={lang}
+                onSelectMedia={openDetail}
+                onPlayOffline={handlePlayOfflineRecord}
+                onPause={pauseDownload}
+                onResume={resumeDownload}
+                onRemove={removeDownload}
+                onClearAll={handleClearDownloads}
+                onExplore={() => handleNavigate('home')}
+              />
+            )}
 
-          {section === 'settings' && (
-            <SettingsView
-              settings={settings}
-              onUpdateSettings={handleUpdateSettings}
-              onClearHistory={handleClearContinue}
-              onClearDownloads={handleClearDownloads}
-              onExportBackup={handleExportBackup}
-              onNotify={notify}
-            />
-          )}
+            {section === 'settings' && (
+              <SettingsView
+                settings={settings}
+                onUpdateSettings={handleUpdateSettings}
+                onClearHistory={handleClearContinue}
+                onClearDownloads={handleClearDownloads}
+                onExportBackup={handleExportBackup}
+                onNotify={notify}
+              />
+            )}
+          </Suspense>
         </main>
 
         <footer
@@ -1070,72 +1094,92 @@ export function App() {
           />
         )}
 
-        {/* Spotlight Search Overlay */}
-        <SearchOverlay
-          open={searchOpen}
-          lang={lang}
-          showRatings={settings.showRatings}
-          onClose={() => setSearchOpen(false)}
-          watchlistIds={watchlistIds}
-          onSelect={openDetail}
-          onQuickPlay={(m) => handleStartPlayback(m)}
-          onToggleWatchlist={handleToggleWatchlist}
-          onPickGenre={(genre) => handlePickGenre(genre, 'movies')}
-        />
-
-        {/* Full-bleed Detail Sheet */}
-        {selectedItem && (
-          <DetailView
-            item={selectedItem}
-            catalogPool={combinedPool}
-            inWatchlist={watchlistIds.has(selectedItem.uid)}
-            watchlistIds={watchlistIds}
-            continueEntry={activeContinueEntry}
-            watchedEpisodeKeys={watchedEpisodes[selectedItem.uid] ?? []}
-            lang={lang}
-            showRatings={settings.showRatings}
-            onClose={closeDetail}
-            onPlay={handleStartPlayback}
-            onDownload={handleOpenDownload}
-            onSelectRelated={openDetail}
-            onToggleWatchlist={handleToggleWatchlist}
-            onNotify={notify}
-          />
+        {/* Background active download progress pill */}
+        {activeDownloads.length > 0 && section !== 'downloads' && !playback && !downloadReq && (
+          <button
+            type="button"
+            onClick={() => handleNavigate('downloads')}
+            className={`fixed ${
+              settings.mobileBarEnabled ? 'bottom-20 md:bottom-6' : 'bottom-6'
+            } right-4 z-[62] h-10 px-4 rounded-full apple-glass-soft border border-[#0a84ff]/40 text-[12.5px] font-medium text-[#f5f5f7] inline-flex items-center gap-2.5 shadow-xl hover:border-[#0a84ff] transition-colors cursor-pointer`}
+          >
+            <Loader2 className="w-3.5 h-3.5 text-[#0a84ff] animate-spin shrink-0" />
+            <span className="truncate max-w-[160px]">{activeDownloads[0].item.title}</span>
+            <span className="tabular-nums text-[#0a84ff] font-semibold">
+              {Math.round((activeDownloads[0].progress || 0) * 100)}%
+            </span>
+          </button>
         )}
 
-        {/* Fullscreen Cinema Player */}
-        {playback && (
-          <CinemaPlayer
-            playback={playback}
-            watchedEpisodeKeys={watchedEpisodes[playback.item.uid] ?? []}
-            lang={lang}
-            preferredSourceIndex={settings.preferredSourceIndex}
-            autoPlayNext={settings.autoPlayNext}
-            onClose={() => setPlayback(null)}
-            onChangeEpisode={handleChangeEpisodeInPlayer}
-            onDownloadCurrent={(m, s, e, seasons) =>
-              handleOpenDownload(m, { mode: 'episode', season: s, episode: e, seasons })
-            }
-            onNotify={notify}
-          />
-        )}
+        <Suspense fallback={null}>
+          {/* Spotlight Search Overlay */}
+          {searchOpen && (
+            <SearchOverlay
+              open={searchOpen}
+              lang={lang}
+              showRatings={settings.showRatings}
+              onClose={() => setSearchOpen(false)}
+              watchlistIds={watchlistIds}
+              onSelect={openDetail}
+              onQuickPlay={(m) => handleStartPlayback(m)}
+              onToggleWatchlist={handleToggleWatchlist}
+              onPickGenre={(genre) => handlePickGenre(genre, 'movies')}
+            />
+          )}
 
-        {/* Download Quality & Full-Season Modal Sheet */}
-        {downloadReq && (
-          <DownloadSheet
-            open={Boolean(downloadReq)}
-            item={downloadReq.item}
-            seasons={downloadReq.seasons}
-            initialMode={downloadReq.mode}
-            initialSeason={downloadReq.season}
-            initialEpisode={downloadReq.episode}
-            defaultQuality={settings.preferredQuality}
-            lang={lang}
-            onClose={() => setDownloadReq(null)}
-            onRecordDownloads={handleRecordDownloads}
-            onNotify={notify}
-          />
-        )}
+          {/* Full-bleed Detail Sheet */}
+          {selectedItem && (
+            <DetailView
+              item={selectedItem}
+              catalogPool={combinedPool}
+              inWatchlist={watchlistIds.has(selectedItem.uid)}
+              watchlistIds={watchlistIds}
+              continueEntry={activeContinueEntry}
+              watchedEpisodeKeys={watchedEpisodes[selectedItem.uid] ?? []}
+              lang={lang}
+              showRatings={settings.showRatings}
+              onClose={closeDetail}
+              onPlay={handleStartPlayback}
+              onDownload={handleOpenDownload}
+              onSelectRelated={openDetail}
+              onToggleWatchlist={handleToggleWatchlist}
+              onNotify={notify}
+            />
+          )}
+
+          {/* Fullscreen Cinema Player */}
+          {playback && (
+            <CinemaPlayer
+              playback={playback}
+              watchedEpisodeKeys={watchedEpisodes[playback.item.uid] ?? []}
+              lang={lang}
+              preferredSourceIndex={settings.preferredSourceIndex}
+              autoPlayNext={settings.autoPlayNext}
+              onClose={() => setPlayback(null)}
+              onChangeEpisode={handleChangeEpisodeInPlayer}
+              onDownloadCurrent={(m, s, e, seasons) =>
+                handleOpenDownload(m, { mode: 'episode', season: s, episode: e, seasons })
+              }
+              onNotify={notify}
+            />
+          )}
+
+          {/* Quick In-App Download Quality & Full-Season Sheet */}
+          {downloadReq && (
+            <DownloadSheet
+              open={Boolean(downloadReq)}
+              item={downloadReq.item}
+              seasons={downloadReq.seasons}
+              initialMode={downloadReq.mode}
+              initialSeason={downloadReq.season}
+              initialEpisode={downloadReq.episode}
+              defaultQuality={settings.preferredQuality}
+              lang={lang}
+              onClose={() => setDownloadReq(null)}
+              onNotify={notify}
+            />
+          )}
+        </Suspense>
 
         {/* Quiet floating feedback toast */}
         {toast && (

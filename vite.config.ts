@@ -4,18 +4,23 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
-import {viteSingleFile} from 'vite-plugin-singlefile';
 
 export default defineConfig(() => {
   return {
     plugins: [
       react(),
       tailwindcss(),
-      viteSingleFile(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: [
+          'icon.svg',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'sw-offline-media.js',
+        ],
         manifest: {
+          id: '/',
           name: 'سينما+ — أفلام ومسلسلات بدون إعلانات',
           short_name: 'سينما+',
           description: 'منصة عصرية لمشاهدة وتحميل أحدث الأفلام والمسلسلات والأنمي بجودة عالية وبدون إعلانات.',
@@ -32,11 +37,13 @@ export default defineConfig(() => {
               src: 'pwa-192x192.png',
               sizes: '192x192',
               type: 'image/png',
+              purpose: 'any',
             },
             {
               src: 'pwa-512x512.png',
               sizes: '512x512',
               type: 'image/png',
+              purpose: 'any',
             },
             {
               src: 'pwa-maskable-512x512.png',
@@ -47,6 +54,8 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          importScripts: ['/sw-offline-media.js'],
+          navigateFallbackDenylist: [/^\/api\//, /^\/offline-hls\//],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           runtimeCaching: [

@@ -65,7 +65,7 @@ export const ShelfRow: React.FC<ShelfRowProps> = ({
   };
 
   return (
-    <section className={`relative group/shelf ${className}`}>
+    <section className={`relative group/shelf shelf-optimize ${className}`}>
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 mb-4 flex items-end justify-between gap-4">
         <div className="min-w-0">
           <h2 className="text-[19px] sm:text-[22px] font-semibold tracking-tight text-[#f5f5f7] leading-tight">

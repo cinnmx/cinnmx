@@ -119,18 +119,45 @@ export interface PlaybackState {
   episode: number;
   episodeTitle?: string;
   seasons?: SeasonGroup[];
+  offlineDownloadId?: string;
 }
 
-export interface DownloadEntry {
+export type OfflineDownloadStatus =
+  | 'queued'
+  | 'resolving'
+  | 'downloading'
+  | 'paused'
+  | 'completed'
+  | 'error';
+
+export interface OfflineSubtitleTrack {
+  lang: string;
+  label: string;
+  vtt: string;
+}
+
+export interface OfflineDownloadRecord {
   id: string;
+  uid: string;
   item: MediaItem;
   season?: number;
   episode?: number;
   episodeTitle?: string;
   quality: VideoQuality;
-  serverIndex: number;
-  url: string;
+  resolution?: string;
+  status: OfflineDownloadStatus;
+  progress: number;
+  bytesLoaded: number;
+  bytesTotal: number;
+  speedBps: number;
+  completedSegments: number;
+  totalSegments: number;
+  durationSec: number;
+  masterM3u8?: string;
+  videoM3u8?: string;
+  audioM3u8?: string | null;
+  subtitles?: OfflineSubtitleTrack[];
+  savedPositionSec?: number;
   createdAt: number;
-  kind: 'single' | 'season-pack';
-  episodeCount?: number;
+  errorMessage?: string;
 }

@@ -101,27 +101,31 @@ export interface UIStrings {
     modeEpisode: string;
     modeSeason: string;
     chooseQuality: string;
-    chooseServer: string;
     chooseSeason: string;
-    selectAll: string;
-    deselectAll: string;
     selectedCount: string;
-    estimatedTotal: string;
     startDownload: string;
     startBatch: string;
-    exportPlaylist: string;
-    savedNotice: string;
-    batchNotice: string;
-    playlistNotice: string;
+    startedNotice: string;
+    batchStartedNotice: string;
     unavailable: string;
     emptyTitle: string;
     emptyDesc: string;
     pageTitle: string;
     pageSubtitle: string;
     clearAll: string;
-    openAgain: string;
+    watchOffline: string;
+    offlineBadge: string;
+    pause: string;
+    resume: string;
+    retry: string;
     remove: string;
-    seasonPackLabel: string;
+    queued: string;
+    resolving: string;
+    downloading: string;
+    paused: string;
+    failed: string;
+    storageUsed: string;
+    alreadySaved: string;
   };
   player: {
     back: string;
@@ -137,6 +141,9 @@ export interface UIStrings {
     unavailableDesc: string;
     backToBrowse: string;
     nowPlaying: string;
+    offlineMode: string;
+    subtitlesOff: string;
+    speed: string;
   };
   settings: {
     title: string;
@@ -323,40 +330,44 @@ const AR: UIStrings = {
     playFirstEpisode: 'تشغيل الحلقة الأولى',
   },
   download: {
-    title: 'مركز التحميل',
-    subtitleMovie: 'اختر جودة الفيديو والخادم لبدء تنزيل الفيلم.',
-    subtitleSeries: 'حمّل حلقة واحدة أو الموسم بالكامل بالجودة التي تناسبك.',
-    modeEpisode: 'حلقة محددة',
-    modeSeason: 'تحميل الموسم بالكامل',
-    chooseQuality: 'اختر جودة التحميل',
-    chooseServer: 'خادم التحميل',
-    chooseSeason: 'اختر الموسم',
-    selectAll: 'تحديد الكل',
-    deselectAll: 'إلغاء الكل',
-    selectedCount: 'حلقات محددة',
-    estimatedTotal: 'الحجم التقديري',
-    startDownload: 'بدء التحميل',
-    startBatch: 'بدء تحميل الحلقات المحددة',
-    exportPlaylist: 'تنزيل ملف روابط الموسم',
-    savedNotice: 'تم فتح رابط التحميل وإضافته إلى قائمة التحميلات',
-    batchNotice: 'تم تجهيز حزمة الموسم وإضافتها إلى سجل التحميلات',
-    playlistNotice: 'تم تنزيل ملف روابط الموسم بنجاح',
-    unavailable: 'التحميل غير متاح لهذا العمل حالياً.',
-    emptyTitle: 'سجل التحميلات فارغ',
-    emptyDesc: 'أي فيلم أو موسم تبدأ بتحميله سيظهر هنا للوصول السريع إليه.',
-    pageTitle: 'التحميلات',
-    pageSubtitle: 'إدارة الأفلام والمواسم التي قمت بتحميلها أو تجهيزها.',
-    clearAll: 'مسح السجل',
-    openAgain: 'فتح رابط التحميل',
-    remove: 'إزالة',
-    seasonPackLabel: 'موسم كامل',
+    title: 'تنزيل للمشاهدة بدون نت',
+    subtitleMovie: 'اختر الجودة ليبدأ الحفظ مباشرة على جهازك.',
+    subtitleSeries: 'نزّل حلقة واحدة أو الموسم بالكامل ومشاهدتها بدون إنترنت.',
+    modeEpisode: 'حلقة واحدة',
+    modeSeason: 'الموسم بالكامل',
+    chooseQuality: 'الجودة',
+    chooseSeason: 'الموسم',
+    selectedCount: 'حلقات',
+    startDownload: 'تنزيل الآن',
+    startBatch: 'تنزيل الموسم بالكامل',
+    startedNotice: 'بدأ التنزيل داخل التطبيق — يمكنك متابعة التصفح',
+    batchStartedNotice: 'بدأ تنزيل حلقات الموسم تلقائياً داخل التطبيق',
+    unavailable: 'التنزيل غير متاح لهذا العمل حالياً.',
+    emptyTitle: 'لا توجد تنزيلات محفوظة بعد',
+    emptyDesc: 'الأفلام والحلقات التي تنزّلها ستُحفظ هنا لتشغيلها داخل الموقع في أي وقت بدون إنترنت.',
+    pageTitle: 'التنزيلات بدون نت',
+    pageSubtitle: 'شاهد أفلامك وحلقاتك المحفوظة مباشرة داخل المشغّل بدون إنترنت.',
+    clearAll: 'حذف الكل',
+    watchOffline: 'تشغيل بدون نت',
+    offlineBadge: 'محفوظ بدون نت',
+    pause: 'إيقاف مؤقت',
+    resume: 'استكمال',
+    retry: 'إعادة المحاولة',
+    remove: 'حذف',
+    queued: 'في الانتظار',
+    resolving: 'جارٍ التجهيز...',
+    downloading: 'جارٍ التنزيل',
+    paused: 'متوقف مؤقتاً',
+    failed: 'تعذر التنزيل',
+    storageUsed: 'المساحة المستخدمة',
+    alreadySaved: 'محفوظ ومجهّز للمشاهدة بدون نت',
   },
   player: {
     back: 'رجوع',
     prevEp: 'السابقة',
     nextEp: 'الحلقة التالية',
     episodes: 'الحلقات',
-    download: 'تحميل',
+    download: 'تنزيل',
     restart: 'إعادة التشغيل',
     switchServer: 'تبديل الخادم',
     serversTitle: 'اختر خادم البث',
@@ -365,6 +376,9 @@ const AR: UIStrings = {
     unavailableDesc: 'نعمل على تحديث المكتبة باستمرار. يمكنك العودة واختيار عمل آخر.',
     backToBrowse: 'العودة للتصفح',
     nowPlaying: 'يُعرض الآن',
+    offlineMode: 'تشغيل محلي بدون إنترنت',
+    subtitlesOff: 'إيقاف الترجمة',
+    speed: 'السرعة',
   },
   settings: {
     title: 'الإعدادات والتخصيص',
@@ -551,33 +565,37 @@ const EN: UIStrings = {
     playFirstEpisode: 'Play Episode 1',
   },
   download: {
-    title: 'Download Manager',
-    subtitleMovie: 'Choose your preferred video quality and download node.',
-    subtitleSeries: 'Download an individual episode or the entire season at once.',
-    modeEpisode: 'Single Episode',
+    title: 'Save for Offline',
+    subtitleMovie: 'Choose quality to download directly inside the app.',
+    subtitleSeries: 'Download a single episode or the full season to watch offline.',
+    modeEpisode: 'Episode',
     modeSeason: 'Full Season',
-    chooseQuality: 'Select Video Quality',
-    chooseServer: 'Download Server',
-    chooseSeason: 'Select Season',
-    selectAll: 'Select All',
-    deselectAll: 'Deselect All',
-    selectedCount: 'episodes selected',
-    estimatedTotal: 'Estimated Size',
-    startDownload: 'Start Download',
-    startBatch: 'Download Selected Episodes',
-    exportPlaylist: 'Export Season Link Pack (.m3u)',
-    savedNotice: 'Download launched and saved to Downloads',
-    batchNotice: 'Season batch prepared and added to Downloads',
-    playlistNotice: 'Season link pack downloaded',
-    unavailable: 'Download is currently unavailable for this title.',
-    emptyTitle: 'No downloads yet',
-    emptyDesc: 'Movies or full seasons you download will appear here for quick access.',
-    pageTitle: 'Downloads',
-    pageSubtitle: 'Manage your queued movies, episodes, and full season packs.',
-    clearAll: 'Clear All',
-    openAgain: 'Open Download Link',
-    remove: 'Remove',
-    seasonPackLabel: 'Full Season',
+    chooseQuality: 'Quality',
+    chooseSeason: 'Season',
+    selectedCount: 'episodes',
+    startDownload: 'Download Now',
+    startBatch: 'Download Full Season',
+    startedNotice: 'Downloading in background — feel free to keep browsing',
+    batchStartedNotice: 'Season download started automatically in background',
+    unavailable: 'Offline download is currently unavailable for this title.',
+    emptyTitle: 'No offline downloads yet',
+    emptyDesc: 'Movies and episodes you download are stored locally so you can watch anytime without internet.',
+    pageTitle: 'Offline Downloads',
+    pageSubtitle: 'Watch your saved movies and episodes directly inside the player, offline.',
+    clearAll: 'Delete All',
+    watchOffline: 'Watch Offline',
+    offlineBadge: 'Available Offline',
+    pause: 'Pause',
+    resume: 'Resume',
+    retry: 'Retry',
+    remove: 'Delete',
+    queued: 'Queued',
+    resolving: 'Preparing...',
+    downloading: 'Downloading',
+    paused: 'Paused',
+    failed: 'Download failed',
+    storageUsed: 'Storage Used',
+    alreadySaved: 'Saved and ready to play offline',
   },
   player: {
     back: 'Back',
@@ -593,6 +611,9 @@ const EN: UIStrings = {
     unavailableDesc: 'Our catalog updates continuously. Please choose another title.',
     backToBrowse: 'Back to Browse',
     nowPlaying: 'Now Playing',
+    offlineMode: 'Offline Local Playback',
+    subtitlesOff: 'Subtitles Off',
+    speed: 'Speed',
   },
   settings: {
     title: 'Settings & Preferences',

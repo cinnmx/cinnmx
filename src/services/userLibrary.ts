@@ -1,10 +1,9 @@
-import type { ContinueWatchingEntry, DownloadEntry, MediaItem } from '../types/media';
+import type { ContinueWatchingEntry, MediaItem } from '../types/media';
 
 const WATCHLIST_KEY = 'cinema_plus_watchlist_v1';
 const CONTINUE_KEY = 'cinema_plus_continue_v1';
 const WATCHED_EPS_KEY = 'cinema_plus_watched_eps_v1';
 const RECENT_SEARCH_KEY = 'cinema_plus_recent_searches_v1';
-const DOWNLOADS_KEY = 'cinema_plus_downloads_v1';
 
 function safeParse<T>(key: string, fallback: T): T {
   try {
@@ -60,14 +59,4 @@ export function loadRecentSearches(): string[] {
 
 export function saveRecentSearches(queries: string[]): void {
   safeSave(RECENT_SEARCH_KEY, queries.slice(0, 8));
-}
-
-export function loadDownloads(): DownloadEntry[] {
-  return safeParse<DownloadEntry[]>(DOWNLOADS_KEY, []).sort(
-    (a, b) => b.createdAt - a.createdAt
-  );
-}
-
-export function saveDownloads(entries: DownloadEntry[]): void {
-  safeSave(DOWNLOADS_KEY, entries.slice(0, 80));
 }

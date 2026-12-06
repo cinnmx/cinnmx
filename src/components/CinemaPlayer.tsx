@@ -1,27 +1,55 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Hls from 'hls.js';
+import type {
+  FragmentLoaderContext,
+  LoaderCallbacks,
+  LoaderConfiguration,
+  LoaderContext,
+  LoaderStats,
+  PlaylistLoaderContext,
+} from 'hls.js';
 import {
   ArrowLeft,
   ArrowRight,
+  Captions,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
+  Gauge,
   ListVideo,
   Loader2,
+  Maximize,
+  Minimize,
+  Pause,
+  Play,
   RefreshCw,
+  RotateCcw,
+  RotateCw,
   Server,
+  Volume2,
+  VolumeX,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { getStrings } from '../data/i18n';
 import { formatSeasonLabel } from '../data/localization';
 import { fetchMediaDetail, resolvePlayableTarget } from '../services/mediaCatalog';
+import {
+  getOfflineFileData,
+  getOfflinePackage,
+  makeOfflineId,
+  offlineLibrary,
+  useOfflineLibrary,
+} from '../services/offlineLibrary';
 import { buildStreamUrl, getAnonymizedServerOptions } from '../services/playbackEngine';
 import { episodeKey } from '../services/userLibrary';
 import type {
   AppLanguage,
   EpisodeItem,
   MediaItem,
+  OfflineDownloadRecord,
   PlaybackState,
   SeasonGroup,
 } from '../types/media';
@@ -38,7 +66,8 @@ interface CinemaPlayerProps {
     season: number,
     episode: number,
     episodeTitle?: string,
-    still?: string | null
+    still?: string | null,
+    offlineDownloadId?: string
   ) => void;
   onDownloadCurrent: (
     item: MediaItem,
@@ -49,10 +78,100 @@ interface CinemaPlayerProps {
   onNotify: (message: string) => void;
 }
 
-/**
- * Fullscreen ad-free cinema player with anonymized server selection and quick download trigger.
- * Never displays raw source URLs or provider brand names.
- */
+function createOfflineHlsLoaderClass(pkg: OfflineDownloadRecord) {
+  return class OfflineIdbLoader {
+    private aborted = false;
+    public context: LoaderContext | null = null;
+    public stats: LoaderStats = {
+      aborted: false,
+      loaded: 0,
+      retry: 0,
+      total: 0,
+      chunkCount: 0,
+      bwEstimate: 0,
+      loading: { start: 0, first: 0, end: 0 },
+      parsing: { start: 0, end: 0 },
+      buffering: { start: 0, first: 0, end: 0 },
+    };
+
+    destroy() {
+      this.aborted = true;
+    }
+
+    abort() {
+      this.aborted = true;
+      this.stats.aborted = true;
+    }
+
+    async load(
+      context: LoaderContext | PlaylistLoaderContext | FragmentLoaderContext,
+      _config: LoaderConfiguration,
+      callbacks: LoaderCallbacks<LoaderContext>
+    ) {
+      this.context = context;
+      this.aborted = false;
+      const now = performance.now();
+      this.stats.loading = { start: now, first: now, end: now };
+
+      const rawUrl = context.url;
+      const cleanName = rawUrl.split('?')[0].split('/').pop() || '';
+
+      try {
+        if (cleanName === 'master.m3u8' || cleanName === 'video.m3u8' || cleanName === 'audio.m3u8') {
+          const text =
+            cleanName === 'master.m3u8'
+              ? pkg.masterM3u8
+              : cleanName === 'video.m3u8'
+              ? pkg.videoM3u8
+              : pkg.audioM3u8;
+
+          if (!text) {
+            callbacks.onError({ code: 404, text: 'Playlist not found' }, context, null, this.stats);
+            return;
+          }
+          if (this.aborted) return;
+          const end = performance.now();
+          this.stats.loaded = text.length;
+          this.stats.total = text.length;
+          this.stats.loading.end = end;
+          callbacks.onSuccess({ url: rawUrl, data: text }, this.stats, context, null);
+          return;
+        }
+
+        const data = await getOfflineFileData(pkg.id, cleanName);
+        if (this.aborted) return;
+        if (!data) {
+          callbacks.onError({ code: 404, text: 'Segment missing' }, context, null, this.stats);
+          return;
+        }
+
+        const end = performance.now();
+        this.stats.loaded = data.byteLength;
+        this.stats.total = data.byteLength;
+        this.stats.loading.first = end;
+        this.stats.loading.end = end;
+        callbacks.onSuccess({ url: rawUrl, data }, this.stats, context, null);
+      } catch {
+        if (!this.aborted) {
+          callbacks.onError({ code: 500, text: 'Offline read error' }, context, null, this.stats);
+        }
+      }
+    }
+  };
+}
+
+function formatClock(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const total = Math.floor(seconds);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   playback,
   watchedEpisodeKeys,
@@ -67,12 +186,43 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   const strings = getStrings(lang);
   const { item, season, episode, episodeTitle } = playback;
   const serverOptions = useMemo(() => getAnonymizedServerOptions(lang), [lang]);
+  const { completedDownloads } = useOfflineLibrary();
 
   const [seasons, setSeasons] = useState<SeasonGroup[]>(playback.seasons ?? []);
   const [drawerSeason, setDrawerSeason] = useState<number>(season);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [serverMenuOpen, setServerMenuOpen] = useState(false);
 
+  // Detect offline downloaded package (either explicitly launched or matching completed ID when offline)
+  const matchedOfflineId = useMemo(() => {
+    if (playback.offlineDownloadId) return playback.offlineDownloadId;
+    const candidateId = makeOfflineId(item.uid, item.isFeatureFilm, season, episode);
+    const hasSaved = completedDownloads.some((d) => d.id === candidateId);
+    if (hasSaved && typeof navigator !== 'undefined' && !navigator.onLine) {
+      return candidateId;
+    }
+    return undefined;
+  }, [playback.offlineDownloadId, item.uid, item.isFeatureFilm, season, episode, completedDownloads]);
+
+  const [offlinePkg, setOfflinePkg] = useState<OfflineDownloadRecord | null>(null);
+  const [offlineReady, setOfflineReady] = useState(false);
+
+  // Native HTML5 / HLS.js offline video state
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const playerContainerRef = useRef<HTMLDivElement | null>(null);
+  const [playing, setPlaying] = useState(true);
+  const [muted, setMuted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [activeSubLang, setActiveSubLang] = useState<string>('ar');
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [subMenuOpen, setSubMenuOpen] = useState(false);
+  const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const controlsHideTimer = useRef<number | null>(null);
+
+  // Online iframe fallback state
   const [selectedSourceIndex, setSelectedSourceIndex] = useState<number>(preferredSourceIndex);
   const [resolving, setResolving] = useState(true);
   const [frameReady, setFrameReady] = useState(false);
@@ -103,8 +253,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     let active = true;
     fetchMediaDetail(item)
       .then((detail) => {
-        if (!active) return;
-        if (detail.seasons.length > 0) setSeasons(detail.seasons);
+        if (active && detail.seasons.length > 0) setSeasons(detail.seasons);
       })
       .catch(() => {
         // silent
@@ -118,7 +267,118 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     setDrawerSeason(season);
   }, [season]);
 
+  // Load offline package when matchedOfflineId is set
   useEffect(() => {
+    if (!matchedOfflineId) {
+      setOfflinePkg(null);
+      setOfflineReady(false);
+      return;
+    }
+    let active = true;
+    setResolving(true);
+    setUnavailable(false);
+    getOfflinePackage(matchedOfflineId).then((pkg) => {
+      if (!active) return;
+      if (pkg && pkg.status === 'completed' && pkg.masterM3u8 && pkg.videoM3u8) {
+        setOfflinePkg(pkg);
+        setDuration(pkg.durationSec || 0);
+        setResolving(false);
+        setUnavailable(false);
+        const arSub = pkg.subtitles?.find((s) => s.lang === 'ar');
+        const enSub = pkg.subtitles?.find((s) => s.lang === 'en');
+        setActiveSubLang(arSub ? 'ar' : enSub ? 'en' : 'off');
+      } else {
+        setOfflinePkg(null);
+        setUnavailable(true);
+        setResolving(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [matchedOfflineId]);
+
+  // Initialize hls.js or native Safari SW HLS playback for offline package
+  useEffect(() => {
+    if (!offlinePkg || !videoRef.current) return;
+    const video = videoRef.current;
+    let hls: Hls | null = null;
+    const trackUrls: string[] = [];
+
+    // Attach offline VTT subtitle tracks
+    while (video.firstChild) video.removeChild(video.firstChild);
+    if (offlinePkg.subtitles && offlinePkg.subtitles.length > 0) {
+      for (const sub of offlinePkg.subtitles) {
+        const blob = new Blob([sub.vtt], { type: 'text/vtt;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        trackUrls.push(url);
+        const trackEl = document.createElement('track');
+        trackEl.kind = 'subtitles';
+        trackEl.label = sub.label;
+        trackEl.srclang = sub.lang;
+        trackEl.src = url;
+        trackEl.default = sub.lang === activeSubLang;
+        video.appendChild(trackEl);
+      }
+    }
+
+    const startTime = offlinePkg.savedPositionSec && offlinePkg.savedPositionSec > 5 ? offlinePkg.savedPositionSec : 0;
+
+    if (Hls.isSupported()) {
+      const LoaderCls = createOfflineHlsLoaderClass(offlinePkg);
+      hls = new Hls({
+        enableWorker: false,
+        loader: LoaderCls as unknown as typeof Hls.DefaultConfig.loader,
+        startPosition: startTime,
+        maxBufferLength: 30,
+      });
+      hls.loadSource('offline://media/master.m3u8');
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        setOfflineReady(true);
+        video.playbackRate = playbackRate;
+        video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+      });
+      hls.on(Hls.Events.ERROR, (_ev, data) => {
+        if (data.fatal) {
+          // Fallback to SW virtual route if available
+          video.src = `/offline-hls/${encodeURIComponent(offlinePkg.id)}/master.m3u8`;
+          setOfflineReady(true);
+        }
+      });
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = `/offline-hls/${encodeURIComponent(offlinePkg.id)}/master.m3u8`;
+      if (startTime > 0) {
+        video.currentTime = startTime;
+      }
+      setOfflineReady(true);
+      video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    }
+
+    return () => {
+      if (hls) hls.destroy();
+      for (const u of trackUrls) URL.revokeObjectURL(u);
+    };
+  }, [offlinePkg]);
+
+  // Sync subtitle track selection
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !video.textTracks) return;
+    for (let i = 0; i < video.textTracks.length; i++) {
+      const tt = video.textTracks[i];
+      tt.mode = tt.language === activeSubLang ? 'showing' : 'disabled';
+    }
+  }, [activeSubLang, offlineReady]);
+
+  // Sync playback rate
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.playbackRate = playbackRate;
+  }, [playbackRate]);
+
+  // Online stream setup (only when NOT in offline mode)
+  useEffect(() => {
+    if (matchedOfflineId) return;
     let active = true;
     setResolving(true);
     setUnavailable(false);
@@ -145,10 +405,10 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     return () => {
       active = false;
     };
-  }, [item.uid]);
+  }, [item.uid, matchedOfflineId]);
 
   useEffect(() => {
-    if (!resolvedTarget) return;
+    if (matchedOfflineId || !resolvedTarget) return;
     let active = true;
     setFrameReady(false);
 
@@ -169,13 +429,13 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
 
     const veilTimer = window.setTimeout(() => {
       if (active) setFrameReady(true);
-    }, 3200);
+    }, 2800);
 
     return () => {
       active = false;
       window.clearTimeout(veilTimer);
     };
-  }, [resolvedTarget, season, episode, attemptIndex, reloadNonce, selectedSourceIndex, lang]);
+  }, [matchedOfflineId, resolvedTarget, season, episode, attemptIndex, reloadNonce, selectedSourceIndex, lang]);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -184,7 +444,19 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       if (e.key === 'Escape') {
         if (serverMenuOpen) setServerMenuOpen(false);
         else if (drawerOpen) setDrawerOpen(false);
+        else if (subMenuOpen) setSubMenuOpen(false);
+        else if (speedMenuOpen) setSpeedMenuOpen(false);
         else onClose();
+      } else if (offlinePkg && videoRef.current) {
+        if (e.key === ' ' || e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          if (videoRef.current.paused) void videoRef.current.play();
+          else videoRef.current.pause();
+        } else if (e.key === 'ArrowLeft') {
+          videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime + (lang === 'ar' ? 10 : -10));
+        } else if (e.key === 'ArrowRight') {
+          videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime + (lang === 'ar' ? -10 : 10));
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -192,16 +464,23 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [drawerOpen, serverMenuOpen, onClose]);
+  }, [drawerOpen, serverMenuOpen, subMenuOpen, speedMenuOpen, offlinePkg, lang, onClose]);
 
-  const flatEpisodes = useMemo<EpisodeItem[]>(() => {
-    return seasons.flatMap((g) => g.episodes);
-  }, [seasons]);
+  const bumpControls = useCallback(() => {
+    setControlsVisible(true);
+    if (controlsHideTimer.current) window.clearTimeout(controlsHideTimer.current);
+    controlsHideTimer.current = window.setTimeout(() => {
+      if (playing && !subMenuOpen && !speedMenuOpen) {
+        setControlsVisible(false);
+      }
+    }, 3200);
+  }, [playing, subMenuOpen, speedMenuOpen]);
 
-  const currentFlatIdx = useMemo(() => {
-    return flatEpisodes.findIndex((e) => e.season === season && e.number === episode);
-  }, [flatEpisodes, season, episode]);
-
+  const flatEpisodes = useMemo<EpisodeItem[]>(() => seasons.flatMap((g) => g.episodes), [seasons]);
+  const currentFlatIdx = useMemo(
+    () => flatEpisodes.findIndex((e) => e.season === season && e.number === episode),
+    [flatEpisodes, season, episode]
+  );
   const prevEpisode = currentFlatIdx > 0 ? flatEpisodes[currentFlatIdx - 1] : null;
   const nextEpisode =
     autoPlayNext && currentFlatIdx >= 0 && currentFlatIdx < flatEpisodes.length - 1
@@ -214,10 +493,15 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   );
 
   const handleRestart = useCallback(() => {
+    if (offlinePkg && videoRef.current) {
+      videoRef.current.currentTime = 0;
+      void videoRef.current.play();
+      return;
+    }
     setFrameReady(false);
     setReloadNonce((n) => n + 1);
     onNotify(strings.player.preparing);
-  }, [onNotify, strings.player.preparing]);
+  }, [offlinePkg, onNotify, strings.player.preparing]);
 
   const handleSelectServer = (idx: number) => {
     setServerMenuOpen(false);
@@ -225,8 +509,18 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     setAttemptIndex(0);
     setFrameReady(false);
     const chosen = serverOptions.find((s) => s.index === idx);
-    if (chosen) {
-      onNotify(chosen.label);
+    if (chosen) onNotify(chosen.label);
+  };
+
+  const toggleFullscreen = () => {
+    const el = playerContainerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+      setIsFullscreen(false);
+    } else {
+      void el.requestFullscreen?.();
+      setIsFullscreen(true);
     }
   };
 
@@ -238,34 +532,41 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
 
   return (
     <div
+      ref={playerContainerRef}
       role="dialog"
       aria-modal="true"
       aria-label={item.title}
       className="fixed inset-0 z-[70] bg-black flex flex-col select-none"
+      onMouseMove={offlinePkg ? bumpControls : undefined}
+      onTouchStart={offlinePkg ? bumpControls : undefined}
     >
       {/* Header bar */}
-      <header className="h-14 sm:h-16 px-3 sm:px-6 bg-[#0a0a0c]/95 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+      <header className="h-14 sm:h-16 px-3 sm:px-6 bg-[#0a0a0c]/95 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0 z-20">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onClose}
             className="h-9 px-3 sm:px-3.5 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-[#f5f5f7] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {lang === 'en' ? (
-              <ArrowLeft className="w-4 h-4" />
-            ) : (
-              <ArrowRight className="w-4 h-4" />
-            )}
+            {lang === 'en' ? <ArrowLeft className="w-4 h-4" /> : <ArrowRight className="w-4 h-4" />}
             <span className="hidden sm:inline">{strings.player.back}</span>
           </button>
 
           <div className="min-w-0">
-            <h1
-              dir="auto"
-              className="text-[14px] sm:text-[15.5px] font-semibold text-[#f5f5f7] truncate leading-tight"
-            >
-              {item.title}
-            </h1>
+            <div className="flex items-center gap-2 min-w-0">
+              <h1
+                dir="auto"
+                className="text-[14px] sm:text-[15.5px] font-semibold text-[#f5f5f7] truncate leading-tight"
+              >
+                {item.title}
+              </h1>
+              {offlinePkg && (
+                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium text-[#30d158] shrink-0">
+                  <WifiOff className="w-3 h-3" />
+                  <span>{strings.player.offlineMode}</span>
+                </span>
+              )}
+            </div>
             <p className="text-[11.5px] sm:text-[12px] text-[#86868b] truncate tabular-nums">
               {subtitleText}
             </p>
@@ -278,11 +579,14 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
               type="button"
               onClick={() => {
                 setAttemptIndex(0);
+                const offId = makeOfflineId(item.uid, false, prevEpisode.season, prevEpisode.number);
+                const hasOff = completedDownloads.some((d) => d.id === offId);
                 onChangeEpisode(
                   prevEpisode.season,
                   prevEpisode.number,
                   prevEpisode.title,
-                  prevEpisode.still
+                  prevEpisode.still,
+                  hasOff ? offId : undefined
                 );
               }}
               title={strings.player.prevEp}
@@ -299,11 +603,14 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
               type="button"
               onClick={() => {
                 setAttemptIndex(0);
+                const offId = makeOfflineId(item.uid, false, nextEpisode.season, nextEpisode.number);
+                const hasOff = completedDownloads.some((d) => d.id === offId);
                 onChangeEpisode(
                   nextEpisode.season,
                   nextEpisode.number,
                   nextEpisode.title,
-                  nextEpisode.still
+                  nextEpisode.still,
+                  hasOff ? offId : undefined
                 );
               }}
               title={strings.player.nextEp}
@@ -333,18 +640,20 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => onDownloadCurrent(item, season, episode, seasons)}
-            title={strings.player.download}
-            aria-label={strings.player.download}
-            className="h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#f5f5f7] text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            <span className="hidden md:inline">{strings.player.download}</span>
-          </button>
+          {!offlinePkg && (
+            <button
+              type="button"
+              onClick={() => onDownloadCurrent(item, season, episode, seasons)}
+              title={strings.player.download}
+              aria-label={strings.player.download}
+              className="h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#f5f5f7] text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span className="hidden md:inline">{strings.player.download}</span>
+            </button>
+          )}
 
-          {!unavailable && streamUrl && (
+          {!unavailable && (streamUrl || offlinePkg) && (
             <>
               <button
                 type="button"
@@ -356,22 +665,24 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                 <RefreshCw className="w-4 h-4" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setDrawerOpen(false);
-                  setServerMenuOpen((v) => !v);
-                }}
-                title={strings.player.switchServer}
-                className={`h-9 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  serverMenuOpen
-                    ? 'bg-[#0a84ff] text-white'
-                    : 'bg-white/[0.08] hover:bg-white/[0.16] text-[#d1d1d6] hover:text-white'
-                }`}
-              >
-                <Server className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{strings.player.switchServer}</span>
-              </button>
+              {!offlinePkg && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawerOpen(false);
+                    setServerMenuOpen((v) => !v);
+                  }}
+                  title={strings.player.switchServer}
+                  className={`h-9 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    serverMenuOpen
+                      ? 'bg-[#0a84ff] text-white'
+                      : 'bg-white/[0.08] hover:bg-white/[0.16] text-[#d1d1d6] hover:text-white'
+                  }`}
+                >
+                  <Server className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{strings.player.switchServer}</span>
+                </button>
+              )}
             </>
           )}
         </div>
@@ -381,9 +692,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       <div className="relative flex-1 bg-black overflow-hidden">
         {unavailable ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
-            <p className="text-xl font-semibold text-[#f5f5f7]">
-              {strings.player.unavailableTitle}
-            </p>
+            <p className="text-xl font-semibold text-[#f5f5f7]">{strings.player.unavailableTitle}</p>
             <p className="mt-2 text-[14px] text-[#86868b] max-w-md leading-relaxed">
               {strings.player.unavailableDesc}
             </p>
@@ -395,7 +704,248 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
               {strings.player.backToBrowse}
             </button>
           </div>
+        ) : offlinePkg ? (
+          /* Built-in YouTube-style Offline Video Player */
+          <div className="relative w-full h-full flex items-center justify-center bg-black">
+            <video
+              ref={videoRef}
+              playsInline
+              className="w-full h-full object-contain bg-black cursor-pointer"
+              onClick={() => {
+                if (!videoRef.current) return;
+                if (videoRef.current.paused) void videoRef.current.play();
+                else videoRef.current.pause();
+                bumpControls();
+              }}
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              onTimeUpdate={(e) => {
+                const t = e.currentTarget.currentTime;
+                setCurrentTime(t);
+                if (Math.floor(t) % 5 === 0) {
+                  void offlineLibrary.savePlaybackPosition(offlinePkg.id, t);
+                }
+              }}
+              onLoadedMetadata={(e) => {
+                if (Number.isFinite(e.currentTarget.duration) && e.currentTarget.duration > 0) {
+                  setDuration(e.currentTarget.duration);
+                }
+              }}
+            />
+
+            {!offlineReady && (
+              <div className="absolute inset-0 bg-[#050507] flex flex-col items-center justify-center gap-3 pointer-events-none">
+                <Loader2 className="w-8 h-8 animate-spin text-[#f5f5f7]" />
+                <p className="text-[13.5px] text-[#a1a1a6]">{strings.player.preparing}</p>
+              </div>
+            )}
+
+            {/* Offline Custom Controls Overlay */}
+            <div
+              className={`absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-4 sm:px-8 pb-5 pt-16 transition-opacity duration-200 ${
+                controlsVisible || !playing ? 'opacity-100' : 'opacity-0 pointer-events-none'
+              }`}
+            >
+              {/* Timeline Seek Bar */}
+              <div dir="ltr" className="flex items-center gap-3 mb-3">
+                <span className="text-[12px] text-[#d1d1d6] tabular-nums w-12 text-right">
+                  {formatClock(currentTime)}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(1, duration)}
+                  step={0.5}
+                  value={Math.min(currentTime, duration || 1)}
+                  onChange={(e) => {
+                    const nextT = Number(e.target.value);
+                    setCurrentTime(nextT);
+                    if (videoRef.current) videoRef.current.currentTime = nextT;
+                  }}
+                  aria-label="Seek"
+                  className="flex-1 h-1.5 accent-[#0a84ff] cursor-pointer"
+                />
+                <span className="text-[12px] text-[#86868b] tabular-nums w-12">
+                  {formatClock(duration)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!videoRef.current) return;
+                      if (videoRef.current.paused) void videoRef.current.play();
+                      else videoRef.current.pause();
+                    }}
+                    aria-label={playing ? 'Pause' : 'Play'}
+                    className="w-10 h-10 rounded-full bg-[#f5f5f7] text-[#08080a] flex items-center justify-center hover:bg-white cursor-pointer"
+                  >
+                    {playing ? (
+                      <Pause className="w-4 h-4 fill-current" />
+                    ) : (
+                      <Play className="w-4 h-4 fill-current mr-[-1px]" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (videoRef.current) {
+                        videoRef.current.currentTime = Math.max(0, videoRef.current.currentTime - 10);
+                      }
+                    }}
+                    aria-label="-10s"
+                    className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (videoRef.current) {
+                        videoRef.current.currentTime = Math.min(
+                          duration || 99999,
+                          videoRef.current.currentTime + 10
+                        );
+                      }
+                    }}
+                    aria-label="+10s"
+                    className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] text-white flex items-center justify-center cursor-pointer"
+                  >
+                    <RotateCw className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!videoRef.current) return;
+                      const nextMute = !muted;
+                      videoRef.current.muted = nextMute;
+                      setMuted(nextMute);
+                    }}
+                    aria-label="Mute"
+                    className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] text-white flex items-center justify-center cursor-pointer"
+                  >
+                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2 relative">
+                  {/* Playback Speed Picker */}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubMenuOpen(false);
+                        setSpeedMenuOpen((v) => !v);
+                      }}
+                      className="h-9 px-3 rounded-full bg-white/[0.1] hover:bg-white/[0.2] text-white text-[12px] font-medium inline-flex items-center gap-1.5 tabular-nums cursor-pointer"
+                    >
+                      <Gauge className="w-3.5 h-3.5" />
+                      <span>{playbackRate}x</span>
+                    </button>
+                    {speedMenuOpen && (
+                      <div className="absolute bottom-11 left-0 w-28 rounded-xl bg-[#16161b] border border-white/[0.12] p-1 shadow-2xl z-30">
+                        {[0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                          <button
+                            key={rate}
+                            type="button"
+                            onClick={() => {
+                              setPlaybackRate(rate);
+                              setSpeedMenuOpen(false);
+                            }}
+                            className={`w-full px-3 py-1.5 rounded-lg text-[12.5px] text-start tabular-nums flex items-center justify-between cursor-pointer ${
+                              playbackRate === rate
+                                ? 'bg-[#0a84ff] text-white'
+                                : 'text-[#d1d1d6] hover:bg-white/[0.08]'
+                            }`}
+                          >
+                            <span>{rate}x</span>
+                            {playbackRate === rate && <Check className="w-3 h-3" />}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Offline Subtitles Picker */}
+                  {offlinePkg.subtitles && offlinePkg.subtitles.length > 0 && (
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSpeedMenuOpen(false);
+                          setSubMenuOpen((v) => !v);
+                        }}
+                        aria-label="Subtitles"
+                        className={`h-9 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 cursor-pointer ${
+                          activeSubLang !== 'off'
+                            ? 'bg-[#0a84ff] text-white'
+                            : 'bg-white/[0.1] hover:bg-white/[0.2] text-white'
+                        }`}
+                      >
+                        <Captions className="w-4 h-4" />
+                      </button>
+                      {subMenuOpen && (
+                        <div className="absolute bottom-11 left-0 w-36 rounded-xl bg-[#16161b] border border-white/[0.12] p-1 shadow-2xl z-30">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveSubLang('off');
+                              setSubMenuOpen(false);
+                            }}
+                            className={`w-full px-3 py-1.5 rounded-lg text-[12.5px] text-start cursor-pointer ${
+                              activeSubLang === 'off'
+                                ? 'bg-[#0a84ff] text-white'
+                                : 'text-[#d1d1d6] hover:bg-white/[0.08]'
+                            }`}
+                          >
+                            {strings.player.subtitlesOff}
+                          </button>
+                          {offlinePkg.subtitles.map((sub) => (
+                            <button
+                              key={sub.lang}
+                              type="button"
+                              onClick={() => {
+                                setActiveSubLang(sub.lang);
+                                setSubMenuOpen(false);
+                              }}
+                              className={`w-full px-3 py-1.5 rounded-lg text-[12.5px] text-start flex items-center justify-between cursor-pointer ${
+                                activeSubLang === sub.lang
+                                  ? 'bg-[#0a84ff] text-white'
+                                  : 'text-[#d1d1d6] hover:bg-white/[0.08]'
+                              }`}
+                            >
+                              <span>{sub.label}</span>
+                              {activeSubLang === sub.lang && <Check className="w-3 h-3" />}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={toggleFullscreen}
+                    aria-label="Fullscreen"
+                    className="w-9 h-9 rounded-full bg-white/[0.1] hover:bg-white/[0.2] text-white flex items-center justify-center cursor-pointer"
+                  >
+                    {isFullscreen ? (
+                      <Minimize className="w-4 h-4" />
+                    ) : (
+                      <Maximize className="w-4 h-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
         ) : (
+          /* Online Stream Canvas */
           <>
             {streamUrl && (
               <iframe
@@ -408,8 +958,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                 referrerPolicy="no-referrer"
                 {...(sandboxed
                   ? {
-                      sandbox:
-                        'allow-scripts allow-same-origin allow-forms allow-presentation',
+                      sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation',
                     }
                   : {})}
                 onLoad={() => setFrameReady(true)}
@@ -425,8 +974,8 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
           </>
         )}
 
-        {/* Anonymized Server Switcher drawer (never reveals URLs or provider names) */}
-        {serverMenuOpen && (
+        {/* Anonymized Server Switcher drawer */}
+        {serverMenuOpen && !offlinePkg && (
           <aside
             aria-label={strings.player.serversTitle}
             className={`absolute inset-y-0 ${
@@ -517,6 +1066,8 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
               {activeDrawerGroup?.episodes.map((ep) => {
                 const isPlaying = ep.season === season && ep.number === episode;
                 const isWatched = watchedSet.has(episodeKey(ep.season, ep.number));
+                const offId = makeOfflineId(item.uid, false, ep.season, ep.number);
+                const isOffline = completedDownloads.some((d) => d.id === offId);
                 return (
                   <button
                     key={ep.id}
@@ -524,7 +1075,13 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                     onClick={() => {
                       setAttemptIndex(0);
                       setDrawerOpen(false);
-                      onChangeEpisode(ep.season, ep.number, ep.title, ep.still);
+                      onChangeEpisode(
+                        ep.season,
+                        ep.number,
+                        ep.title,
+                        ep.still,
+                        isOffline ? offId : undefined
+                      );
                     }}
                     className={`w-full p-2 rounded-xl flex items-center gap-3 text-start transition-colors cursor-pointer ${
                       isPlaying
@@ -548,6 +1105,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                             ? `${strings.player.nowPlaying} · E${ep.number}`
                             : `${strings.detail.episodeWord} ${ep.number}`}
                         </span>
+                        {isOffline && <WifiOff className="w-3 h-3 text-[#30d158]" />}
                         {isWatched && !isPlaying && (
                           <CheckCircle2 className="w-3 h-3 text-[#a1a1a6]" />
                         )}

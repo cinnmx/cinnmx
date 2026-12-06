@@ -24,6 +24,9 @@ const ANIZIP_URL = 'https://api.ani.zip/mappings';
 const WIKIDATA_SPARQL = 'https://query.wikidata.org/sparql';
 
 const ID_CACHE_KEY = 'cinema_plus_id_cache_v1';
+const HOME_SNAP_KEY = 'cinema_plus_home_snap_v2';
+const LIST_SNAP_PREFIX = 'cinema_plus_list_v2_';
+const SNAP_TTL_MS = 20 * 60 * 1000;
 
 interface IdCache {
   imdb: Record<string, number>;
@@ -54,16 +57,52 @@ function writeIdCache(cache: IdCache): void {
   }
 }
 
-async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 9500): Promise<T> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+function readSnap<T>(key: string, maxAgeMs = SNAP_TTL_MS): T | null {
   try {
-    const res = await fetch(url, { ...init, signal: controller.signal });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return (await res.json()) as T;
-  } finally {
-    window.clearTimeout(timer);
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { ts?: number; data?: T };
+    if (!parsed || typeof parsed.ts !== 'number' || !parsed.data) return null;
+    if (Date.now() - parsed.ts > maxAgeMs) return null;
+    return parsed.data;
+  } catch {
+    return null;
   }
+}
+
+function writeSnap<T>(key: string, data: T): void {
+  try {
+    localStorage.setItem(key, JSON.stringify({ ts: Date.now(), data }));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+const inFlightJson = new Map<string, Promise<unknown>>();
+
+async function fetchJson<T>(url: string, init?: RequestInit, timeoutMs = 4500): Promise<T> {
+  const dedupeKey = !init || !init.method || init.method === 'GET' ? `GET:${url}` : null;
+  if (dedupeKey && inFlightJson.has(dedupeKey)) {
+    return inFlightJson.get(dedupeKey) as Promise<T>;
+  }
+
+  const exec = (async () => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as T;
+    } finally {
+      window.clearTimeout(timer);
+      if (dedupeKey) inFlightJson.delete(dedupeKey);
+    }
+  })();
+
+  if (dedupeKey) {
+    inFlightJson.set(dedupeKey, exec);
+  }
+  return exec;
 }
 
 /* ───────────────────────── Raw External Shapes ───────────────────────── */
@@ -404,6 +443,11 @@ export async function fetchTVMazeTodaySchedule(): Promise<MediaItem[]> {
 
 export async function fetchLatestTVMazeShows(): Promise<MediaItem[]> {
   if (latestTVMazeCache) return latestTVMazeCache;
+  const snap = readSnap<MediaItem[]>(`${LIST_SNAP_PREFIX}latest_tv`);
+  if (snap && snap.length > 0) {
+    latestTVMazeCache = snap;
+    return snap;
+  }
   try {
     const [webRes, tvRes] = await Promise.allSettled([
       fetchJson<Array<{ _embedded?: { show?: TVMazeShow }; show?: TVMazeShow }>>(
@@ -442,6 +486,9 @@ export async function fetchLatestTVMazeShows(): Promise<MediaItem[]> {
     });
 
     latestTVMazeCache = items.slice(0, 48);
+    if (latestTVMazeCache.length > 0) {
+      writeSnap(`${LIST_SNAP_PREFIX}latest_tv`, latestTVMazeCache);
+    }
     return latestTVMazeCache;
   } catch {
     return [];
@@ -450,12 +497,18 @@ export async function fetchLatestTVMazeShows(): Promise<MediaItem[]> {
 
 export async function fetchTopMovies(): Promise<MediaItem[]> {
   if (moviesCache) return moviesCache;
+  const snap = readSnap<MediaItem[]>(`${LIST_SNAP_PREFIX}movies`);
+  if (snap && snap.length > 0) {
+    moviesCache = snap;
+    return snap;
+  }
   try {
     const data = await fetchJson<{ metas?: CinemetaMeta[] }>(CINEMETA_TOP_MOVIES);
     const items = (data.metas ?? [])
       .filter((m) => m.name && (m.imdb_id || m.id?.startsWith('tt')))
       .map(mapCinemetaMovie);
     moviesCache = items;
+    if (items.length > 0) writeSnap(`${LIST_SNAP_PREFIX}movies`, items.slice(0, 80));
     return items;
   } catch {
     return CURATED_FALLBACK_MOVIES;
@@ -464,12 +517,18 @@ export async function fetchTopMovies(): Promise<MediaItem[]> {
 
 export async function fetchTrendingSeries(): Promise<MediaItem[]> {
   if (trendingSeriesCache) return trendingSeriesCache;
+  const snap = readSnap<MediaItem[]>(`${LIST_SNAP_PREFIX}series`);
+  if (snap && snap.length > 0) {
+    trendingSeriesCache = snap;
+    return snap;
+  }
   try {
     const data = await fetchJson<{ metas?: CinemetaMeta[] }>(CINEMETA_TOP_SERIES);
     const items = (data.metas ?? [])
       .filter((m) => m.name && (m.imdb_id || m.id?.startsWith('tt')))
       .map(mapCinemetaSeries);
     trendingSeriesCache = items;
+    if (items.length > 0) writeSnap(`${LIST_SNAP_PREFIX}series`, items.slice(0, 80));
     return items;
   } catch {
     return [];
@@ -482,6 +541,13 @@ export async function fetchAnimeCatalog(
 ): Promise<MediaItem[]> {
   if (sort === 'TRENDING_DESC' && animeTrendingCache) return animeTrendingCache;
   if (sort === 'SCORE_DESC' && animeTopCache) return animeTopCache;
+  const snapKey = `${LIST_SNAP_PREFIX}anime_${sort}`;
+  const snap = readSnap<MediaItem[]>(snapKey);
+  if (snap && snap.length > 0) {
+    if (sort === 'TRENDING_DESC') animeTrendingCache = snap;
+    if (sort === 'SCORE_DESC') animeTopCache = snap;
+    return snap;
+  }
 
   const query = `
     query ($perPage: Int, $sort: [MediaSort]) {
@@ -517,6 +583,7 @@ export async function fetchAnimeCatalog(
     const list = (res.data?.Page?.media ?? []).map(mapAniListMedia);
     if (sort === 'TRENDING_DESC') animeTrendingCache = list;
     if (sort === 'SCORE_DESC') animeTopCache = list;
+    if (list.length > 0) writeSnap(snapKey, list);
     return list;
   } catch {
     return [];
@@ -542,138 +609,177 @@ function recencyWeight(item: MediaItem): number {
   return yearScore + (item.rating ?? 6.5) * 3 + Math.min(20, (item.popularity ?? 0) * 0.15);
 }
 
-export async function loadHomeCatalog(): Promise<HomeCatalogData> {
-  const [latestTv, tvPage0, topMovies, topSeries, animeTrending] = await Promise.allSettled([
-    fetchLatestTVMazeShows(),
-    fetchTVMazePage(0),
-    fetchTopMovies(),
-    fetchTrendingSeries(),
-    fetchAnimeCatalog('TRENDING_DESC', 24),
-  ]);
-
-  const liveRecentSeries = latestTv.status === 'fulfilled' ? latestTv.value : [];
-  const tvItems = tvPage0.status === 'fulfilled' ? tvPage0.value : [];
-  const moviesRaw =
-    topMovies.status === 'fulfilled' && topMovies.value.length > 0
-      ? topMovies.value
-      : CURATED_FALLBACK_MOVIES;
-  const hotSeriesRaw = topSeries.status === 'fulfilled' ? topSeries.value : [];
-  const anime = animeTrending.status === 'fulfilled' ? animeTrending.value : [];
-
-  // Prioritize newest 2023–2026 flagship movies & series first
-  const movies = dedupeByImdbOrTitle([...CURATED_FALLBACK_MOVIES.slice(0, 3), ...moviesRaw]).sort(
-    (a, b) => {
-      const ya = parseInt(a.year || '0', 10);
-      const yb = parseInt(b.year || '0', 10);
-      const aModern = ya >= 2023 ? 1 : 0;
-      const bModern = yb >= 2023 ? 1 : 0;
-      if (aModern !== bModern) return bModern - aModern;
-      return recencyWeight(b) - recencyWeight(a);
-    }
-  );
-
-  const combinedSeries = dedupeByImdbOrTitle([
-    ...CURATED_LATEST_SERIES,
-    ...hotSeriesRaw,
-    ...liveRecentSeries,
-  ]);
-
-  // Hero carousel: modern flagship 2023-2026 series & movies with backdrops & high ratings
-  const heroSeries = combinedSeries
-    .filter((s) => s.imdbId && (s.rating ?? 0) >= 7.6 && s.overview.length > 40)
-    .sort((a, b) => recencyWeight(b) - recencyWeight(a))
-    .slice(0, 4);
-  const heroMovies = movies
-    .filter((m) => m.imdbId && (m.rating ?? 0) >= 7.2 && m.overview.length > 40)
-    .slice(0, 3);
-
-  const heroInterleaved: MediaItem[] = [];
-  for (let i = 0; i < 3; i++) {
-    if (heroSeries[i]) heroInterleaved.push(heroSeries[i]);
-    if (heroMovies[i]) heroInterleaved.push(heroMovies[i]);
+/**
+ * Synchronous 0ms Home catalog hydration: returns cached snapshot if available,
+ * otherwise constructs an instant curated catalog so first paint never stalls.
+ */
+export function getInstantHomeCatalog(): HomeCatalogData {
+  const snap = readSnap<HomeCatalogData>(HOME_SNAP_KEY, 24 * 60 * 60 * 1000);
+  if (snap && snap.heroItems && snap.heroItems.length > 0) {
+    return snap;
   }
-  const heroItems =
-    heroInterleaved.length >= 3
-      ? heroInterleaved
-      : [...CURATED_LATEST_SERIES.slice(0, 3), ...CURATED_FALLBACK_MOVIES.slice(0, 3)];
 
-  // Trending Now: sleek 16:9 mix of newest series & movies
+  const series = CURATED_LATEST_SERIES;
+  const movies = CURATED_FALLBACK_MOVIES;
+  const heroItems = [series[0], movies[0], series[1], movies[1], series[2], movies[2]].filter(Boolean);
   const trendingNow: MediaItem[] = [];
-  const seenTrend = new Set<string>();
-  const maxLen = Math.max(combinedSeries.length, movies.length);
-  for (let i = 0; i < maxLen && trendingNow.length < 18; i++) {
-    const s = combinedSeries[i];
-    const m = movies[i];
-    if (s && s.imdbId && !seenTrend.has(s.uid)) {
-      seenTrend.add(s.uid);
-      trendingNow.push(s);
-    }
-    if (m && m.imdbId && !seenTrend.has(m.uid)) {
-      seenTrend.add(m.uid);
-      trendingNow.push(m);
-    }
+  for (let i = 0; i < Math.max(series.length, movies.length); i++) {
+    if (series[i]) trendingNow.push(series[i]);
+    if (movies[i]) trendingNow.push(movies[i]);
   }
-
-  // Top 10: highest prestige modern picks
-  const topTenPool = [...CURATED_LATEST_SERIES, ...movies.slice(0, 14), ...hotSeriesRaw.slice(0, 14)]
-    .filter((x) => (x.rating ?? 0) >= 7.2 && x.poster)
-    .sort((a, b) => recencyWeight(b) - recencyWeight(a));
-  const topTen = dedupeByImdbOrTitle(topTenPool).slice(0, 10);
-
-  // Latest & Featured Series (curated modern hits + live airing 2024-2026 shows)
-  const featuredSeries = dedupeByImdbOrTitle([
-    ...CURATED_LATEST_SERIES,
-    ...liveRecentSeries.filter((s) => s.kind === 'series' && s.poster),
-    ...hotSeriesRaw,
-  ]).slice(0, 22);
-
-  // Top Rated Series
-  const topRatedSeries = dedupeByImdbOrTitle([
-    ...CURATED_LATEST_SERIES,
-    ...hotSeriesRaw,
-    ...tvItems,
-  ])
-    .filter((s) => s.kind === 'series' && (s.rating ?? 0) >= 8.0 && s.poster)
-    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-    .slice(0, 20);
-
-  // Latest & Acclaimed movies
-  const latestMovies = movies.slice(0, 20);
-  const acclaimedMovies = [...moviesRaw, ...CURATED_FALLBACK_MOVIES]
-    .filter((m) => (m.rating ?? 0) >= 7.6)
-    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
-  const uniqueAcclaimed = dedupeByImdbOrTitle(acclaimedMovies).slice(0, 20);
-
-  // Editorial Spotlight (distinct from top hero slides)
-  const heroIds = new Set(heroItems.slice(0, 4).map((h) => h.uid));
-  const spotlightItem =
-    CURATED_LATEST_SERIES.find((s) => !heroIds.has(s.uid)) ||
-    combinedSeries.find((s) => !heroIds.has(s.uid) && (s.rating ?? 0) >= 8.0 && s.imdbId) ||
-    movies.find((m) => !heroIds.has(m.uid) && (m.rating ?? 0) >= 7.8 && m.imdbId) ||
-    CURATED_FALLBACK_MOVIES[0];
-
-  const allPool = dedupeByImdbOrTitle([
-    ...heroItems,
-    ...CURATED_LATEST_SERIES,
-    ...liveRecentSeries,
-    ...hotSeriesRaw,
-    ...movies,
-    ...tvItems.slice(0, 80),
-    ...anime,
-  ]);
+  const topTen = [...series.slice(0, 6), ...movies.slice(0, 4)]
+    .sort((a, b) => recencyWeight(b) - recencyWeight(a))
+    .slice(0, 10);
 
   return {
     heroItems,
-    trendingNow: trendingNow.length > 0 ? trendingNow : featuredSeries.slice(0, 14),
-    topTen: topTen.length > 0 ? topTen : featuredSeries.slice(0, 10),
-    featuredSeries: featuredSeries.length > 0 ? featuredSeries : hotSeriesRaw.slice(0, 20),
-    latestMovies,
-    spotlightItem,
-    animeSpotlight: anime.slice(0, 18),
-    topRatedSeries: topRatedSeries.length > 0 ? topRatedSeries : hotSeriesRaw.slice(0, 18),
-    acclaimedMovies: uniqueAcclaimed.length > 0 ? uniqueAcclaimed : CURATED_FALLBACK_MOVIES,
-    allPool,
+    trendingNow,
+    topTen,
+    featuredSeries: series,
+    latestMovies: movies,
+    spotlightItem: series[3] ?? series[0] ?? movies[0] ?? null,
+    animeSpotlight: [],
+    topRatedSeries: [...series].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)),
+    acclaimedMovies: [...movies].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)),
+    allPool: [...series, ...movies],
   };
+}
+
+let homeCatalogInFlight: Promise<HomeCatalogData> | null = null;
+
+export async function loadHomeCatalog(): Promise<HomeCatalogData> {
+  if (homeCatalogInFlight) return homeCatalogInFlight;
+
+  homeCatalogInFlight = (async () => {
+    // Skip heavy 1MB TVMaze /shows?page=0 payload on Home boot for instant responsiveness
+    const [latestTv, topMovies, topSeries, animeTrending] = await Promise.allSettled([
+      fetchLatestTVMazeShows(),
+      fetchTopMovies(),
+      fetchTrendingSeries(),
+      fetchAnimeCatalog('TRENDING_DESC', 24),
+    ]);
+
+    const liveRecentSeries = latestTv.status === 'fulfilled' ? latestTv.value : [];
+    const moviesRaw =
+      topMovies.status === 'fulfilled' && topMovies.value.length > 0
+        ? topMovies.value
+        : CURATED_FALLBACK_MOVIES;
+    const hotSeriesRaw = topSeries.status === 'fulfilled' ? topSeries.value : [];
+    const anime = animeTrending.status === 'fulfilled' ? animeTrending.value : [];
+
+    // Prioritize newest 2023–2026 flagship movies & series first
+    const movies = dedupeByImdbOrTitle([...CURATED_FALLBACK_MOVIES.slice(0, 3), ...moviesRaw]).sort(
+      (a, b) => {
+        const ya = parseInt(a.year || '0', 10);
+        const yb = parseInt(b.year || '0', 10);
+        const aModern = ya >= 2023 ? 1 : 0;
+        const bModern = yb >= 2023 ? 1 : 0;
+        if (aModern !== bModern) return bModern - aModern;
+        return recencyWeight(b) - recencyWeight(a);
+      }
+    );
+
+    const combinedSeries = dedupeByImdbOrTitle([
+      ...CURATED_LATEST_SERIES,
+      ...hotSeriesRaw,
+      ...liveRecentSeries,
+    ]);
+
+    const heroSeries = combinedSeries
+      .filter((s) => s.imdbId && (s.rating ?? 0) >= 7.6 && s.overview.length > 40)
+      .sort((a, b) => recencyWeight(b) - recencyWeight(a))
+      .slice(0, 4);
+    const heroMovies = movies
+      .filter((m) => m.imdbId && (m.rating ?? 0) >= 7.2 && m.overview.length > 40)
+      .slice(0, 3);
+
+    const heroInterleaved: MediaItem[] = [];
+    for (let i = 0; i < 3; i++) {
+      if (heroSeries[i]) heroInterleaved.push(heroSeries[i]);
+      if (heroMovies[i]) heroInterleaved.push(heroMovies[i]);
+    }
+    const heroItems =
+      heroInterleaved.length >= 3
+        ? heroInterleaved
+        : [...CURATED_LATEST_SERIES.slice(0, 3), ...CURATED_FALLBACK_MOVIES.slice(0, 3)];
+
+    const trendingNow: MediaItem[] = [];
+    const seenTrend = new Set<string>();
+    const maxLen = Math.max(combinedSeries.length, movies.length);
+    for (let i = 0; i < maxLen && trendingNow.length < 18; i++) {
+      const s = combinedSeries[i];
+      const m = movies[i];
+      if (s && s.imdbId && !seenTrend.has(s.uid)) {
+        seenTrend.add(s.uid);
+        trendingNow.push(s);
+      }
+      if (m && m.imdbId && !seenTrend.has(m.uid)) {
+        seenTrend.add(m.uid);
+        trendingNow.push(m);
+      }
+    }
+
+    const topTenPool = [...CURATED_LATEST_SERIES, ...movies.slice(0, 14), ...hotSeriesRaw.slice(0, 14)]
+      .filter((x) => (x.rating ?? 0) >= 7.2 && x.poster)
+      .sort((a, b) => recencyWeight(b) - recencyWeight(a));
+    const topTen = dedupeByImdbOrTitle(topTenPool).slice(0, 10);
+
+    const featuredSeries = dedupeByImdbOrTitle([
+      ...CURATED_LATEST_SERIES,
+      ...liveRecentSeries.filter((s) => s.kind === 'series' && s.poster),
+      ...hotSeriesRaw,
+    ]).slice(0, 22);
+
+    const topRatedSeries = dedupeByImdbOrTitle([
+      ...CURATED_LATEST_SERIES,
+      ...hotSeriesRaw,
+    ])
+      .filter((s) => s.kind === 'series' && (s.rating ?? 0) >= 8.0 && s.poster)
+      .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
+      .slice(0, 20);
+
+    const latestMovies = movies.slice(0, 20);
+    const acclaimedMovies = [...moviesRaw, ...CURATED_FALLBACK_MOVIES]
+      .filter((m) => (m.rating ?? 0) >= 7.6)
+      .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+    const uniqueAcclaimed = dedupeByImdbOrTitle(acclaimedMovies).slice(0, 20);
+
+    const heroIds = new Set(heroItems.slice(0, 4).map((h) => h.uid));
+    const spotlightItem =
+      CURATED_LATEST_SERIES.find((s) => !heroIds.has(s.uid)) ||
+      combinedSeries.find((s) => !heroIds.has(s.uid) && (s.rating ?? 0) >= 8.0 && s.imdbId) ||
+      movies.find((m) => !heroIds.has(m.uid) && (m.rating ?? 0) >= 7.8 && m.imdbId) ||
+      CURATED_FALLBACK_MOVIES[0];
+
+    const allPool = dedupeByImdbOrTitle([
+      ...heroItems,
+      ...CURATED_LATEST_SERIES,
+      ...liveRecentSeries,
+      ...hotSeriesRaw,
+      ...movies,
+      ...anime,
+    ]);
+
+    const result: HomeCatalogData = {
+      heroItems,
+      trendingNow: trendingNow.length > 0 ? trendingNow : featuredSeries.slice(0, 14),
+      topTen: topTen.length > 0 ? topTen : featuredSeries.slice(0, 10),
+      featuredSeries: featuredSeries.length > 0 ? featuredSeries : hotSeriesRaw.slice(0, 20),
+      latestMovies,
+      spotlightItem,
+      animeSpotlight: anime.slice(0, 18),
+      topRatedSeries: topRatedSeries.length > 0 ? topRatedSeries : hotSeriesRaw.slice(0, 18),
+      acclaimedMovies: uniqueAcclaimed.length > 0 ? uniqueAcclaimed : CURATED_FALLBACK_MOVIES,
+      allPool,
+    };
+
+    writeSnap(HOME_SNAP_KEY, result);
+    return result;
+  })().finally(() => {
+    homeCatalogInFlight = null;
+  });
+
+  return homeCatalogInFlight;
 }
 
 function dedupeByImdbOrTitle(items: MediaItem[]): MediaItem[] {
@@ -789,6 +895,8 @@ function groupEpisodesBySeason(episodes: EpisodeItem[]): SeasonGroup[] {
     }));
 }
 
+const detailInFlight = new Map<string, Promise<MediaDetail>>();
+
 export async function fetchMediaDetail(
   item: MediaItem,
   pool: MediaItem[] = []
@@ -796,33 +904,43 @@ export async function fetchMediaDetail(
   const cached = detailCache.get(item.uid);
   if (cached) return cached;
 
-  let detail: MediaDetail;
+  const existingReq = detailInFlight.get(item.uid);
+  if (existingReq) return existingReq;
 
-  if (item.kind === 'movie') {
-    detail = await loadMovieDetail(item);
-  } else if (item.kind === 'anime' && item.anilistId) {
-    detail = await loadAnimeDetail(item);
-  } else {
-    detail = await loadSeriesDetail(item);
-  }
+  const exec = (async () => {
+    let detail: MediaDetail;
 
-  // Compute related items from shared genres
-  const myGenres = new Set(detail.genres);
-  const related = pool
-    .filter((candidate) => candidate.uid !== detail.uid && candidate.imdbId !== detail.imdbId)
-    .map((candidate) => {
-      const overlap = candidate.genres.filter((g) => myGenres.has(g)).length;
-      const sameKindBonus = candidate.kind === detail.kind ? 1.5 : 0;
-      return { candidate, score: overlap * 2 + sameKindBonus + (candidate.rating ?? 0) * 0.1 };
-    })
-    .filter((x) => x.score > 1.5)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 12)
-    .map((x) => x.candidate);
+    if (item.kind === 'movie') {
+      detail = await loadMovieDetail(item);
+    } else if (item.kind === 'anime' && item.anilistId) {
+      detail = await loadAnimeDetail(item);
+    } else {
+      detail = await loadSeriesDetail(item);
+    }
 
-  detail.related = related;
-  detailCache.set(item.uid, detail);
-  return detail;
+    // Compute related items from shared genres
+    const myGenres = new Set(detail.genres);
+    const related = pool
+      .filter((candidate) => candidate.uid !== detail.uid && candidate.imdbId !== detail.imdbId)
+      .map((candidate) => {
+        const overlap = candidate.genres.filter((g) => myGenres.has(g)).length;
+        const sameKindBonus = candidate.kind === detail.kind ? 1.5 : 0;
+        return { candidate, score: overlap * 2 + sameKindBonus + (candidate.rating ?? 0) * 0.1 };
+      })
+      .filter((x) => x.score > 1.5)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 12)
+      .map((x) => x.candidate);
+
+    detail.related = related;
+    detailCache.set(item.uid, detail);
+    return detail;
+  })().finally(() => {
+    detailInFlight.delete(item.uid);
+  });
+
+  detailInFlight.set(item.uid, exec);
+  return exec;
 }
 
 async function loadMovieDetail(item: MediaItem): Promise<MediaDetail> {
@@ -913,9 +1031,9 @@ async function loadSeriesDetail(item: MediaItem): Promise<MediaDetail> {
     item.playId ||
     (imdbId ? KNOWN_PLAY_IDS[imdbId] : undefined);
 
-  // If we now discovered an imdbId from TVmaze that wasn't on the card, try Cinemeta once more for logo/trailer/moviedb_id
+  // Only fetch Cinemeta if we discovered an imdbId from TVmaze that wasn't already fetched
   let extraMeta = cinemeta;
-  if (!extraMeta && imdbId) {
+  if (!extraMeta && imdbId && imdbId !== item.imdbId) {
     try {
       const m = await fetchJson<{ meta?: CinemetaMeta }>(
         `${CINEMETA_BASE}/meta/series/${imdbId}.json`

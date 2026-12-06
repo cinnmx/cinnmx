@@ -12,6 +12,7 @@ import {
   Play,
   Share2,
   Star,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { getStrings } from '../data/i18n';
@@ -26,6 +27,7 @@ import {
   translateStatus,
 } from '../data/localization';
 import { fetchMediaDetail } from '../services/mediaCatalog';
+import { makeOfflineId, useOfflineLibrary } from '../services/offlineLibrary';
 import { buildTrailerUrl } from '../services/playbackEngine';
 import { episodeKey } from '../services/userLibrary';
 import type {
@@ -34,6 +36,7 @@ import type {
   EpisodeItem,
   MediaDetail,
   MediaItem,
+  OfflineDownloadRecord,
   SeasonGroup,
 } from '../types/media';
 import { MediaCard } from './MediaCard';
@@ -55,7 +58,8 @@ interface DetailViewProps {
     season?: number,
     episode?: number,
     episodeTitle?: string,
-    seasons?: SeasonGroup[]
+    seasons?: SeasonGroup[],
+    offlineDownloadId?: string
   ) => void;
   onDownload: (
     item: MediaItem,
@@ -95,8 +99,19 @@ export const DetailView: React.FC<DetailViewProps> = ({
   const [expandedOverview, setExpandedOverview] = useState(false);
   const [copiedRecently, setCopiedRecently] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const { records: offlineRecords } = useOfflineLibrary();
 
   const watchedSet = useMemo(() => new Set(watchedEpisodeKeys), [watchedEpisodeKeys]);
+
+  const completedOfflineMap = useMemo(() => {
+    const map = new Map<string, OfflineDownloadRecord>();
+    for (const rec of offlineRecords) {
+      if (rec.item.uid === item.uid && rec.status === 'completed') {
+        map.set(rec.id, rec);
+      }
+    }
+    return map;
+  }, [offlineRecords, item.uid]);
 
   useEffect(() => {
     let active = true;
@@ -179,21 +194,41 @@ export const DetailView: React.FC<DetailViewProps> = ({
     return strings.detail.watchNow;
   }, [current.isFeatureFilm, continueEntry, seasons, lang, strings.detail]);
 
-  const handlePrimaryPlay = () => {
+  const primaryTargetSeason = continueEntry?.season ?? seasons[0]?.season ?? 1;
+  const primaryTargetEp = continueEntry?.episode ?? seasons[0]?.episodes[0]?.number ?? 1;
+  const primaryOfflineRecord = useMemo(() => {
+    const id = current.isFeatureFilm
+      ? makeOfflineId(current.uid, true)
+      : makeOfflineId(current.uid, false, primaryTargetSeason, primaryTargetEp);
+    return completedOfflineMap.get(id);
+  }, [completedOfflineMap, current.uid, current.isFeatureFilm, primaryTargetSeason, primaryTargetEp]);
+
+  const handlePrimaryPlay = (forceOffline = false) => {
+    const useOffline =
+      forceOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    const offlineId = useOffline ? primaryOfflineRecord?.id : undefined;
     if (current.isFeatureFilm) {
-      onPlay(current, 1, 1, undefined, []);
+      onPlay(current, 1, 1, undefined, [], offlineId);
       return;
     }
-    const targetSeason = continueEntry?.season ?? seasons[0]?.season ?? 1;
-    const targetEp = continueEntry?.episode ?? seasons[0]?.episodes[0]?.number ?? 1;
     const foundEp = seasons
-      .find((s) => s.season === targetSeason)
-      ?.episodes.find((e) => e.number === targetEp);
-    onPlay(current, targetSeason, targetEp, foundEp?.title, seasons);
+      .find((s) => s.season === primaryTargetSeason)
+      ?.episodes.find((e) => e.number === primaryTargetEp);
+    onPlay(current, primaryTargetSeason, primaryTargetEp, foundEp?.title, seasons, offlineId);
   };
 
   const handleEpisodePlay = (ep: EpisodeItem) => {
-    onPlay(current, ep.season, ep.number, ep.title, seasons);
+    const offlineId = makeOfflineId(current.uid, false, ep.season, ep.number);
+    const offlineRec = completedOfflineMap.get(offlineId);
+    const useOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+    onPlay(
+      current,
+      ep.season,
+      ep.number,
+      ep.title,
+      seasons,
+      useOffline ? offlineRec?.id : undefined
+    );
   };
 
   const shareUrl = `${window.location.origin}${window.location.pathname}#title/${encodeURIComponent(
@@ -367,12 +402,23 @@ export const DetailView: React.FC<DetailViewProps> = ({
             <div className="mt-7 flex flex-wrap items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
-                onClick={handlePrimaryPlay}
+                onClick={() => handlePrimaryPlay(false)}
                 className="h-12 px-7 rounded-xl bg-[#f5f5f7] hover:bg-white active:scale-[0.98] text-[#08080a] text-[15px] font-semibold inline-flex items-center gap-2.5 transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>{primaryPlayLabel}</span>
               </button>
+
+              {primaryOfflineRecord && (
+                <button
+                  type="button"
+                  onClick={() => handlePrimaryPlay(true)}
+                  className="h-12 px-5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[14px] font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <WifiOff className="w-4 h-4" />
+                  <span>{strings.download.watchOffline}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -547,6 +593,9 @@ export const DetailView: React.FC<DetailViewProps> = ({
                   const isCurrentResume =
                     continueEntry?.season === ep.season && continueEntry?.episode === ep.number;
                   const epDuration = formatRuntimeArabic(ep.runtimeMinutes, lang);
+                  const isDownloaded = completedOfflineMap.has(
+                    makeOfflineId(current.uid, false, ep.season, ep.number)
+                  );
 
                   return (
                     <article key={ep.id} className="group relative">
@@ -601,14 +650,24 @@ export const DetailView: React.FC<DetailViewProps> = ({
                             <Download className="w-3.5 h-3.5" />
                           </button>
 
-                          {isWatched && (
-                            <span
-                              aria-label="Watched"
-                              className="absolute top-2.5 left-2.5 text-[#f5f5f7]/90 drop-shadow"
-                            >
-                              <CheckCircle2 className="w-4 h-4" />
-                            </span>
-                          )}
+                          <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5">
+                            {isDownloaded && (
+                              <span
+                                title={strings.download.offlineBadge}
+                                className="px-1.5 py-1 rounded-full bg-emerald-500/85 text-white flex items-center justify-center shadow"
+                              >
+                                <WifiOff className="w-3 h-3" />
+                              </span>
+                            )}
+                            {isWatched && (
+                              <span
+                                aria-label="Watched"
+                                className="text-[#f5f5f7]/90 drop-shadow"
+                              >
+                                <CheckCircle2 className="w-4 h-4" />
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <div className="mt-3 px-0.5">
@@ -654,7 +713,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                 <p className="text-[14.5px] text-[#a1a1a6]">{strings.detail.startFirstEpisode}</p>
                 <button
                   type="button"
-                  onClick={handlePrimaryPlay}
+                  onClick={() => handlePrimaryPlay(false)}
                   className="mt-4 h-10 px-6 rounded-xl bg-[#f5f5f7] text-[#08080a] text-[13.5px] font-semibold hover:bg-white transition-colors cursor-pointer"
                 >
                   {strings.detail.playFirstEpisode}
