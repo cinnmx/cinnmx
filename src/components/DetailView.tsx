@@ -1,25 +1,35 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Bookmark,
   Check,
   CheckCircle2,
+  Copy,
+  Download,
   Film,
+  Layers,
   Play,
   Share2,
   Star,
   X,
 } from 'lucide-react';
+import { getStrings } from '../data/i18n';
 import {
   formatEpisodeCountArabic,
   formatKindArabic,
   formatRuntimeArabic,
   formatSeasonCountArabic,
+  formatSeasonLabel,
+  translateGenres,
+  translateLanguage,
+  translateStatus,
 } from '../data/localization';
 import { fetchMediaDetail } from '../services/mediaCatalog';
 import { buildTrailerUrl } from '../services/playbackEngine';
 import { episodeKey } from '../services/userLibrary';
 import type {
+  AppLanguage,
   ContinueWatchingEntry,
   EpisodeItem,
   MediaDetail,
@@ -37,6 +47,8 @@ interface DetailViewProps {
   watchlistIds: Set<string>;
   continueEntry?: ContinueWatchingEntry;
   watchedEpisodeKeys: string[];
+  lang: AppLanguage;
+  showRatings?: boolean;
   onClose: () => void;
   onPlay: (
     item: MediaItem,
@@ -44,6 +56,15 @@ interface DetailViewProps {
     episode?: number,
     episodeTitle?: string,
     seasons?: SeasonGroup[]
+  ) => void;
+  onDownload: (
+    item: MediaItem,
+    options?: {
+      mode?: 'episode' | 'season';
+      season?: number;
+      episode?: number;
+      seasons?: SeasonGroup[];
+    }
   ) => void;
   onSelectRelated: (item: MediaItem) => void;
   onToggleWatchlist: (item: MediaItem) => void;
@@ -57,17 +78,22 @@ export const DetailView: React.FC<DetailViewProps> = ({
   watchlistIds,
   continueEntry,
   watchedEpisodeKeys,
+  lang,
+  showRatings = true,
   onClose,
   onPlay,
+  onDownload,
   onSelectRelated,
   onToggleWatchlist,
   onNotify,
 }) => {
+  const strings = getStrings(lang);
   const [detail, setDetail] = useState<MediaDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedSeason, setSelectedSeason] = useState<number>(continueEntry?.season ?? 1);
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [expandedOverview, setExpandedOverview] = useState(false);
+  const [copiedRecently, setCopiedRecently] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const watchedSet = useMemo(() => new Set(watchedEpisodeKeys), [watchedEpisodeKeys]);
@@ -136,15 +162,22 @@ export const DetailView: React.FC<DetailViewProps> = ({
 
   const primaryPlayLabel = useMemo(() => {
     if (current.isFeatureFilm) {
-      return continueEntry ? 'متابعة الفيلم' : 'شاهد الآن';
+      return continueEntry ? strings.detail.resumeMovie : strings.detail.watchNow;
     }
     if (continueEntry?.season && continueEntry?.episode) {
-      return `متابعة · م${continueEntry.season} ح${continueEntry.episode}`;
+      return lang === 'en'
+        ? `Resume · S${continueEntry.season} E${continueEntry.episode}`
+        : `متابعة · م${continueEntry.season} ح${continueEntry.episode}`;
     }
     const firstSeason = seasons[0]?.season ?? 1;
     const firstEp = seasons[0]?.episodes[0]?.number ?? 1;
-    return seasons.length > 0 ? `تشغيل م${firstSeason} ح${firstEp}` : 'شاهد الآن';
-  }, [current.isFeatureFilm, continueEntry, seasons]);
+    if (seasons.length > 0) {
+      return lang === 'en'
+        ? `Play S${firstSeason} E${firstEp}`
+        : `تشغيل م${firstSeason} ح${firstEp}`;
+    }
+    return strings.detail.watchNow;
+  }, [current.isFeatureFilm, continueEntry, seasons, lang, strings.detail]);
 
   const handlePrimaryPlay = () => {
     if (current.isFeatureFilm) {
@@ -163,23 +196,47 @@ export const DetailView: React.FC<DetailViewProps> = ({
     onPlay(current, ep.season, ep.number, ep.title, seasons);
   };
 
-  const handleShare = async () => {
-    const shareUrl = window.location.href;
+  const shareUrl = `${window.location.origin}${window.location.pathname}#title/${encodeURIComponent(
+    current.uid
+  )}`;
+
+  const handleCopyLink = async () => {
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(shareUrl);
-        onNotify('تم نسخ الرابط');
+        setCopiedRecently(true);
+        window.setTimeout(() => setCopiedRecently(false), 2000);
+        onNotify(strings.detail.linkCopied);
         return;
       }
     } catch {
       // ignore clipboard errors
     }
-    onNotify('الرابط جاهز للمشاركة');
+    onNotify(shareUrl);
   };
 
-  const runtimeText = formatRuntimeArabic(current.runtimeMinutes);
+  const handleShare = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: current.title,
+          text: current.overview.slice(0, 120),
+          url: shareUrl,
+        });
+        return;
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError') return;
+      }
+    }
+    await handleCopyLink();
+  };
+
+  const runtimeText = formatRuntimeArabic(current.runtimeMinutes, lang);
   const seasonCountText =
-    seasons.length > 0 ? formatSeasonCountArabic(seasons.length) : undefined;
+    seasons.length > 0 ? formatSeasonCountArabic(seasons.length, lang) : undefined;
+  const localizedGenres = translateGenres(current.genres, lang);
+  const localizedStatus = translateStatus(current.status, lang);
+  const localizedLang = translateLanguage(current.language, lang);
 
   return (
     <div
@@ -197,14 +254,18 @@ export const DetailView: React.FC<DetailViewProps> = ({
             onClick={onClose}
             className="pointer-events-auto h-10 px-4 rounded-full apple-glass border border-white/[0.12] text-[13.5px] font-medium text-[#f5f5f7] hover:bg-white/20 inline-flex items-center gap-2 transition-colors cursor-pointer"
           >
-            <ArrowRight className="w-4 h-4" />
-            <span>رجوع</span>
+            {lang === 'en' ? (
+              <ArrowLeft className="w-4 h-4" />
+            ) : (
+              <ArrowRight className="w-4 h-4" />
+            )}
+            <span>{strings.detail.back}</span>
           </button>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="إغلاق"
+            aria-label={strings.detail.close}
             className="pointer-events-auto w-10 h-10 rounded-full apple-glass border border-white/[0.12] text-[#f5f5f7] hover:bg-white/20 inline-flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -224,15 +285,21 @@ export const DetailView: React.FC<DetailViewProps> = ({
             imgClassName="object-cover object-center sm:object-[center_20%]"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#08080a] via-[#08080a]/55 to-black/35" />
-          <div className="absolute inset-0 bg-gradient-to-l from-[#08080a]/90 via-[#08080a]/35 to-transparent" />
+          <div
+            className={`absolute inset-0 ${
+              lang === 'en'
+                ? 'bg-gradient-to-r from-[#08080a]/90 via-[#08080a]/35 to-transparent'
+                : 'bg-gradient-to-l from-[#08080a]/90 via-[#08080a]/35 to-transparent'
+            }`}
+          />
         </div>
 
         <div className="relative z-10 w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pt-28 pb-10 sm:pb-14">
           <div className="max-w-2xl">
             <p className="text-[13px] font-medium text-[#d1d1d6] mb-3">
-              {formatKindArabic(current.kind, current.isFeatureFilm)}
+              {formatKindArabic(current.kind, current.isFeatureFilm, lang)}
               {current.network ? ` · ${current.network}` : ''}
-              {current.status ? ` · ${current.status}` : ''}
+              {localizedStatus ? ` · ${localizedStatus}` : ''}
             </p>
 
             <TitleLogo
@@ -243,9 +310,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
               headingClassName="text-3xl sm:text-5xl font-bold tracking-tight text-[#f5f5f7] leading-[1.1] text-balance"
             />
 
-            {/* Clean unboxed inline metadata */}
             <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] sm:text-[14.5px] text-[#d1d1d6] tabular-nums">
-              {current.rating !== null && (
+              {showRatings && current.rating !== null && (
                 <span className="inline-flex items-center gap-1 font-semibold text-[#f5f5f7]">
                   <Star className="w-3.5 h-3.5 fill-[#f5c518] text-[#f5c518]" aria-hidden="true" />
                   {current.rating.toFixed(1)}
@@ -253,7 +319,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
               )}
               {current.year && (
                 <>
-                  {current.rating !== null && <span aria-hidden="true">·</span>}
+                  {showRatings && current.rating !== null && <span aria-hidden="true">·</span>}
                   <span>{current.year}</span>
                 </>
               )}
@@ -269,15 +335,14 @@ export const DetailView: React.FC<DetailViewProps> = ({
                   <span>{runtimeText}</span>
                 </>
               )}
-              {current.genres.length > 0 && (
+              {localizedGenres.length > 0 && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span>{current.genres.slice(0, 3).join(' / ')}</span>
+                  <span>{localizedGenres.slice(0, 3).join(' / ')}</span>
                 </>
               )}
             </div>
 
-            {/* Synopsis */}
             <div className="mt-4 max-w-xl">
               <p
                 dir="auto"
@@ -293,13 +358,13 @@ export const DetailView: React.FC<DetailViewProps> = ({
                   onClick={() => setExpandedOverview((v) => !v)}
                   className="mt-1.5 text-[13px] font-medium text-[#a1a1a6] hover:text-[#f5f5f7] transition-colors cursor-pointer"
                 >
-                  {expandedOverview ? 'عرض أقل' : 'قراءة المزيد'}
+                  {expandedOverview ? strings.detail.showLess : strings.detail.readMore}
                 </button>
               )}
             </div>
 
-            {/* Action buttons */}
-            <div className="mt-7 flex flex-wrap items-center gap-3">
+            {/* Action buttons: Watch, Download, Full Season Download, Trailer, Watchlist, Share/Copy Link */}
+            <div className="mt-7 flex flex-wrap items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={handlePrimaryPlay}
@@ -309,6 +374,39 @@ export const DetailView: React.FC<DetailViewProps> = ({
                 <span>{primaryPlayLabel}</span>
               </button>
 
+              <button
+                type="button"
+                onClick={() =>
+                  onDownload(current, {
+                    mode: current.isFeatureFilm ? 'episode' : 'episode',
+                    season: activeSeasonGroup?.season ?? 1,
+                    episode: continueEntry?.episode ?? 1,
+                    seasons,
+                  })
+                }
+                className="h-12 px-5 rounded-xl apple-glass-button text-[#f5f5f7] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-4 h-4" />
+                <span>{strings.detail.download}</span>
+              </button>
+
+              {!current.isFeatureFilm && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onDownload(current, {
+                      mode: 'season',
+                      season: activeSeasonGroup?.season ?? 1,
+                      seasons,
+                    })
+                  }
+                  className="h-12 px-5 rounded-xl apple-glass-button text-[#f5f5f7] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Layers className="w-4 h-4" />
+                  <span>{strings.detail.downloadSeason}</span>
+                </button>
+              )}
+
               {current.trailerKey && (
                 <button
                   type="button"
@@ -316,7 +414,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                   className="h-12 px-5 rounded-xl apple-glass-button text-[#f5f5f7] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Film className="w-4 h-4" />
-                  <span>الإعلان</span>
+                  <span>{strings.detail.trailer}</span>
                 </button>
               )}
 
@@ -328,20 +426,36 @@ export const DetailView: React.FC<DetailViewProps> = ({
                 {inWatchlist ? (
                   <>
                     <Check className="w-4 h-4" strokeWidth={2.3} />
-                    <span>في قائمتي</span>
+                    <span>{strings.detail.inWatchlist}</span>
                   </>
                 ) : (
                   <>
                     <Bookmark className="w-4 h-4" strokeWidth={1.8} />
-                    <span>قائمتي</span>
+                    <span>{strings.detail.addToWatchlist}</span>
                   </>
                 )}
               </button>
 
               <button
                 type="button"
+                onClick={handleCopyLink}
+                title={strings.detail.copyLink}
+                aria-label={strings.detail.copyLink}
+                className="h-12 px-4 rounded-xl apple-glass-button text-[#f5f5f7] text-[13.5px] font-medium inline-flex items-center gap-2 shrink-0 cursor-pointer"
+              >
+                {copiedRecently ? (
+                  <Check className="w-4 h-4 text-[#0a84ff]" />
+                ) : (
+                  <Copy className="w-4 h-4" />
+                )}
+                <span className="hidden sm:inline">{strings.detail.copyLink}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleShare}
-                aria-label="مشاركة"
+                aria-label={strings.detail.share}
+                title={strings.detail.share}
                 className="h-12 w-12 rounded-xl apple-glass-button text-[#f5f5f7] inline-flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <Share2 className="w-4 h-4" />
@@ -353,49 +467,67 @@ export const DetailView: React.FC<DetailViewProps> = ({
 
       {/* Main Detail Content */}
       <div className="pb-24 space-y-16">
-        {/* Episodes & Seasons (for TV series & episodic anime) */}
         {!current.isFeatureFilm && (
           <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pt-4">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-white/[0.08]">
               <div>
                 <h2 className="text-[21px] sm:text-[24px] font-semibold tracking-tight text-[#f5f5f7]">
-                  الحلقات
+                  {strings.detail.episodes}
                 </h2>
                 {totalEpisodes > 0 && (
                   <p className="mt-1 text-[13px] text-[#86868b] tabular-nums">
-                    {formatSeasonCountArabic(seasons.length)} · {formatEpisodeCountArabic(totalEpisodes)}
+                    {formatSeasonCountArabic(seasons.length, lang)} ·{' '}
+                    {formatEpisodeCountArabic(totalEpisodes, lang)}
                   </p>
                 )}
               </div>
 
-              {/* Season selector tabs */}
-              {seasons.length > 1 && (
-                <div
-                  role="tablist"
-                  aria-label="المواسم"
-                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-1"
-                >
-                  {seasons.map((group) => {
-                    const active = group.season === activeSeasonGroup?.season;
-                    return (
-                      <button
-                        key={group.season}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setSelectedSeason(group.season)}
-                        className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
-                          active
-                            ? 'bg-[#f5f5f7] text-[#08080a]'
-                            : 'bg-[#161619] text-[#a1a1a6] hover:bg-[#222227] hover:text-[#f5f5f7]'
-                        }`}
-                      >
-                        {group.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2.5 max-w-full">
+                {seasons.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onDownload(current, {
+                        mode: 'season',
+                        season: activeSeasonGroup?.season ?? 1,
+                        seasons,
+                      })
+                    }
+                    className="h-9 px-3.5 rounded-lg bg-[#0a84ff]/15 hover:bg-[#0a84ff]/25 border border-[#0a84ff]/35 text-[#f5f5f7] text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#0a84ff]" />
+                    <span>{strings.detail.downloadSeason}</span>
+                  </button>
+                )}
+
+                {seasons.length > 1 && (
+                  <div
+                    role="tablist"
+                    aria-label={strings.download.chooseSeason}
+                    className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-full pb-1"
+                  >
+                    {seasons.map((group) => {
+                      const active = group.season === activeSeasonGroup?.season;
+                      return (
+                        <button
+                          key={group.season}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setSelectedSeason(group.season)}
+                          className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
+                            active
+                              ? 'bg-[#f5f5f7] text-[#08080a]'
+                              : 'bg-[#161619] text-[#a1a1a6] hover:bg-[#222227] hover:text-[#f5f5f7]'
+                          }`}
+                        >
+                          {formatSeasonLabel(group.season, lang)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
 
             {loading ? (
@@ -414,14 +546,21 @@ export const DetailView: React.FC<DetailViewProps> = ({
                   const isWatched = watchedSet.has(episodeKey(ep.season, ep.number));
                   const isCurrentResume =
                     continueEntry?.season === ep.season && continueEntry?.episode === ep.number;
-                  const epDuration = formatRuntimeArabic(ep.runtimeMinutes);
+                  const epDuration = formatRuntimeArabic(ep.runtimeMinutes, lang);
 
                   return (
-                    <article key={ep.id} className="group">
-                      <button
-                        type="button"
+                    <article key={ep.id} className="group relative">
+                      <div
+                        role="button"
+                        tabIndex={0}
                         onClick={() => handleEpisodePlay(ep)}
-                        className="w-full text-right cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] rounded-xl"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleEpisodePlay(ep);
+                          }
+                        }}
+                        className="w-full text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] rounded-xl"
                       >
                         <div
                           className={`relative aspect-video rounded-xl overflow-hidden bg-[#141417] ring-1 transition-all duration-300 ease-out group-hover:scale-[1.02] ${
@@ -433,7 +572,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                           <MediaImage
                             src={ep.still || current.backdrop || current.poster}
                             fallbackSrc={current.backdrop || current.poster}
-                            alt={`${current.title} - الحلقة ${ep.number}`}
+                            alt={`${current.title} - ${strings.detail.episodeWord} ${ep.number}`}
                             className="w-full h-full"
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent opacity-65 group-hover:opacity-90 transition-opacity" />
@@ -444,9 +583,27 @@ export const DetailView: React.FC<DetailViewProps> = ({
                             </span>
                           </div>
 
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDownload(current, {
+                                mode: 'episode',
+                                season: ep.season,
+                                episode: ep.number,
+                                seasons,
+                              });
+                            }}
+                            aria-label={`${strings.detail.download} ${strings.detail.episodeWord} ${ep.number}`}
+                            title={strings.detail.download}
+                            className="absolute top-2.5 right-2.5 w-8 h-8 rounded-full apple-glass-button text-white flex items-center justify-center sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+
                           {isWatched && (
                             <span
-                              aria-label="تمت المشاهدة"
+                              aria-label="Watched"
                               className="absolute top-2.5 left-2.5 text-[#f5f5f7]/90 drop-shadow"
                             >
                               <CheckCircle2 className="w-4 h-4" />
@@ -457,7 +614,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                         <div className="mt-3 px-0.5">
                           <div className="flex items-center gap-1.5 text-[12px] text-[#86868b] tabular-nums">
                             <span className={isCurrentResume ? 'text-[#0a84ff] font-medium' : ''}>
-                              الحلقة {ep.number}
+                              {strings.detail.episodeWord} {ep.number}
                             </span>
                             {epDuration && (
                               <>
@@ -465,7 +622,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                                 <span>{epDuration}</span>
                               </>
                             )}
-                            {ep.rating !== null && ep.rating !== undefined && (
+                            {showRatings && ep.rating !== null && ep.rating !== undefined && (
                               <>
                                 <span aria-hidden="true">·</span>
                                 <span>★ {ep.rating.toFixed(1)}</span>
@@ -487,22 +644,20 @@ export const DetailView: React.FC<DetailViewProps> = ({
                             </p>
                           )}
                         </div>
-                      </button>
+                      </div>
                     </article>
                   );
                 })}
               </div>
             ) : (
               <div className="mt-8 py-10 text-center border border-white/[0.06] rounded-2xl bg-[#111114]">
-                <p className="text-[14.5px] text-[#a1a1a6]">
-                  يمكنك البدء بمشاهدة الحلقة الأولى مباشرة.
-                </p>
+                <p className="text-[14.5px] text-[#a1a1a6]">{strings.detail.startFirstEpisode}</p>
                 <button
                   type="button"
                   onClick={handlePrimaryPlay}
                   className="mt-4 h-10 px-6 rounded-xl bg-[#f5f5f7] text-[#08080a] text-[13.5px] font-semibold hover:bg-white transition-colors cursor-pointer"
                 >
-                  تشغيل الحلقة الأولى
+                  {strings.detail.playFirstEpisode}
                 </button>
               </div>
             )}
@@ -513,7 +668,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
         {detail && detail.cast.length > 0 && (
           <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
             <h2 className="text-[20px] sm:text-[22px] font-semibold tracking-tight text-[#f5f5f7] mb-5">
-              {current.kind === 'anime' ? 'الشخصيات الرئيسية' : 'طاقم التمثيل'}
+              {current.kind === 'anime' ? strings.detail.characters : strings.detail.cast}
             </h2>
             <div className="flex gap-5 overflow-x-auto no-scrollbar pb-2">
               {detail.cast.map((person) => {
@@ -558,46 +713,48 @@ export const DetailView: React.FC<DetailViewProps> = ({
           </section>
         )}
 
-        {/* Clean 3-column About section */}
+        {/* About section */}
         <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
           <div className="pt-8 border-t border-white/[0.08]">
-            <h2 className="text-[19px] font-semibold text-[#f5f5f7] mb-5">معلومات العمل</h2>
+            <h2 className="text-[19px] font-semibold text-[#f5f5f7] mb-5">
+              {strings.detail.aboutWork}
+            </h2>
             <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6 text-[13.5px]">
-              {current.genres.length > 0 && (
+              {localizedGenres.length > 0 && (
                 <div>
-                  <dt className="text-[#86868b] mb-1">التصنيف</dt>
-                  <dd className="text-[#f5f5f7] font-medium">{current.genres.join('، ')}</dd>
+                  <dt className="text-[#86868b] mb-1">{strings.detail.genre}</dt>
+                  <dd className="text-[#f5f5f7] font-medium">{localizedGenres.join(' · ')}</dd>
                 </div>
               )}
               {current.year && (
                 <div>
-                  <dt className="text-[#86868b] mb-1">سنة الإصدار</dt>
+                  <dt className="text-[#86868b] mb-1">{strings.detail.releaseYear}</dt>
                   <dd className="text-[#f5f5f7] font-medium tabular-nums">{current.year}</dd>
                 </div>
               )}
               {runtimeText && (
                 <div>
                   <dt className="text-[#86868b] mb-1">
-                    {current.isFeatureFilm ? 'مدة العرض' : 'متوسط الحلقة'}
+                    {current.isFeatureFilm ? strings.detail.duration : strings.detail.avgEpisode}
                   </dt>
                   <dd className="text-[#f5f5f7] font-medium tabular-nums">{runtimeText}</dd>
                 </div>
               )}
-              {current.language && (
+              {localizedLang && (
                 <div>
-                  <dt className="text-[#86868b] mb-1">اللغة الأصلية</dt>
-                  <dd className="text-[#f5f5f7] font-medium">{current.language}</dd>
+                  <dt className="text-[#86868b] mb-1">{strings.detail.originalLang}</dt>
+                  <dd className="text-[#f5f5f7] font-medium">{localizedLang}</dd>
                 </div>
               )}
               {(current.network || (detail?.directors && detail.directors.length > 0)) && (
                 <div>
                   <dt className="text-[#86868b] mb-1">
-                    {current.isFeatureFilm ? 'الإخراج' : 'الإنتاج'}
+                    {current.isFeatureFilm ? strings.detail.director : strings.detail.production}
                   </dt>
                   <dd dir="auto" className="text-[#f5f5f7] font-medium">
                     {current.isFeatureFilm
-                      ? detail?.directors.join('، ')
-                      : current.network || detail?.directors.join('، ')}
+                      ? detail?.directors.join(', ')
+                      : current.network || detail?.directors.join(', ')}
                   </dd>
                 </div>
               )}
@@ -605,14 +762,19 @@ export const DetailView: React.FC<DetailViewProps> = ({
           </div>
         </section>
 
-        {/* Related works */}
         {detail && detail.related.length > 0 && (
-          <ShelfRow title="أعمال مشابهة" subtitle="قد تنال إعجابك أيضاً">
+          <ShelfRow
+            title={strings.detail.relatedWorks}
+            subtitle={strings.detail.relatedSubtitle}
+            lang={lang}
+          >
             {detail.related.map((rel) => (
               <MediaCard
                 key={rel.uid}
                 item={rel}
                 variant="poster"
+                lang={lang}
+                showRatings={showRatings}
                 className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
                 inWatchlist={watchlistIds.has(rel.uid)}
                 onSelect={onSelectRelated}
@@ -624,7 +786,6 @@ export const DetailView: React.FC<DetailViewProps> = ({
         )}
       </div>
 
-      {/* Inline Trailer Lightbox */}
       {trailerOpen && current.trailerKey && (
         <div
           className="fixed inset-0 z-[60] bg-black/90 backdrop-blur-xl flex items-center justify-center p-4 sm:p-8"
@@ -637,14 +798,14 @@ export const DetailView: React.FC<DetailViewProps> = ({
             <button
               type="button"
               onClick={() => setTrailerOpen(false)}
-              aria-label="إغلاق الإعلان"
+              aria-label={strings.detail.close}
               className="absolute top-3 left-3 z-10 w-10 h-10 rounded-full apple-glass border border-white/[0.16] text-white flex items-center justify-center hover:bg-white/25 cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
             <iframe
               src={buildTrailerUrl(current.trailerKey)}
-              title={`إعلان ${current.title}`}
+              title={`${strings.detail.trailer}: ${current.title}`}
               className="w-full h-full border-0"
               allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
               allowFullScreen

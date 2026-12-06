@@ -78,44 +78,77 @@ export const LANGUAGE_AR: Record<string, string> = {
   Dutch: 'الهولندية',
 };
 
-export function translateGenre(genre: string): string {
+import type { AppLanguage } from '../types/media';
+
+const EN_TO_AR_GENRE: Record<string, string> = GENRE_AR;
+const AR_TO_EN_GENRE: Record<string, string> = Object.entries(GENRE_AR).reduce<Record<string, string>>(
+  (acc, [en, ar]) => {
+    if (!acc[ar]) acc[ar] = en;
+    return acc;
+  },
+  {}
+);
+
+export function translateGenre(genre: string, lang: AppLanguage = 'ar'): string {
   const clean = genre.trim();
-  return GENRE_AR[clean] || clean;
+  if (lang === 'en') {
+    return AR_TO_EN_GENRE[clean] || clean;
+  }
+  return EN_TO_AR_GENRE[clean] || clean;
 }
 
-export function translateGenres(genres: string[] = []): string[] {
+export function translateGenres(genres: string[] = [], lang: AppLanguage = 'ar'): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const g of genres) {
-    const ar = translateGenre(g);
-    if (ar && !seen.has(ar)) {
-      seen.add(ar);
-      out.push(ar);
+    const label = translateGenre(g, lang);
+    if (label && !seen.has(label)) {
+      seen.add(label);
+      out.push(label);
     }
   }
   return out;
 }
 
-export function translateStatus(status?: string): string | undefined {
+export function translateStatus(status?: string, lang: AppLanguage = 'ar'): string | undefined {
   if (!status) return undefined;
+  if (lang === 'en') return status;
   return STATUS_AR[status] || status;
 }
 
-export function translateLanguage(lang?: string): string | undefined {
-  if (!lang) return undefined;
-  return LANGUAGE_AR[lang] || lang;
+export function translateLanguage(langName?: string, lang: AppLanguage = 'ar'): string | undefined {
+  if (!langName) return undefined;
+  if (lang === 'en') return langName;
+  return LANGUAGE_AR[langName] || langName;
 }
 
-export function formatKindArabic(kind: 'series' | 'movie' | 'anime', isFeatureFilm?: boolean): string {
+export function formatKindArabic(
+  kind: 'series' | 'movie' | 'anime',
+  isFeatureFilm?: boolean,
+  lang: AppLanguage = 'ar'
+): string {
+  if (lang === 'en') {
+    if (kind === 'movie') return 'Film';
+    if (kind === 'anime') return isFeatureFilm ? 'Anime Film' : 'Anime';
+    return 'Series';
+  }
   if (kind === 'movie') return 'فيلم';
   if (kind === 'anime') return isFeatureFilm ? 'فيلم أنمي' : 'أنمي';
   return 'مسلسل';
 }
 
-export function formatRuntimeArabic(minutes?: number | null): string | undefined {
+export function formatRuntimeArabic(
+  minutes?: number | null,
+  lang: AppLanguage = 'ar'
+): string | undefined {
   if (!minutes || !Number.isFinite(minutes) || minutes <= 0) return undefined;
   const h = Math.floor(minutes / 60);
   const m = Math.round(minutes % 60);
+  if (lang === 'en') {
+    if (h === 0) return `${m}m`;
+    if (m === 0) return `${h}h`;
+    return `${h}h ${m}m`;
+  }
   if (h === 0) return `${m} د`;
   if (m === 0) return `${h} س`;
   return `${h} س ${m} د`;
@@ -155,20 +188,30 @@ export function stripHtml(raw?: string | null): string {
     .trim();
 }
 
-export function formatSeasonCountArabic(count: number): string {
+export function formatSeasonCountArabic(count: number, lang: AppLanguage = 'ar'): string {
   if (count <= 0) return '';
+  if (lang === 'en') {
+    return count === 1 ? '1 Season' : `${count} Seasons`;
+  }
   if (count === 1) return 'موسم واحد';
   if (count === 2) return 'موسمان';
   if (count <= 10) return `${count} مواسم`;
   return `${count} موسماً`;
 }
 
-export function formatEpisodeCountArabic(count: number): string {
+export function formatEpisodeCountArabic(count: number, lang: AppLanguage = 'ar'): string {
   if (count <= 0) return '';
+  if (lang === 'en') {
+    return count === 1 ? '1 Episode' : `${count} Episodes`;
+  }
   if (count === 1) return 'حلقة واحدة';
   if (count === 2) return 'حلقتان';
   if (count <= 10) return `${count} حلقات`;
   return `${count} حلقة`;
+}
+
+export function formatSeasonLabel(season: number, lang: AppLanguage = 'ar'): string {
+  return lang === 'en' ? `Season ${season}` : `الموسم ${season}`;
 }
 
 /**

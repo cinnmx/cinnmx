@@ -1,47 +1,79 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
   ListVideo,
   Loader2,
   RefreshCw,
-  SlidersHorizontal,
+  Server,
   X,
 } from 'lucide-react';
+import { getStrings } from '../data/i18n';
+import { formatSeasonLabel } from '../data/localization';
 import { fetchMediaDetail, resolvePlayableTarget } from '../services/mediaCatalog';
-import { buildStreamUrl } from '../services/playbackEngine';
+import { buildStreamUrl, getAnonymizedServerOptions } from '../services/playbackEngine';
 import { episodeKey } from '../services/userLibrary';
-import type { EpisodeItem, PlaybackState, SeasonGroup } from '../types/media';
+import type {
+  AppLanguage,
+  EpisodeItem,
+  MediaItem,
+  PlaybackState,
+  SeasonGroup,
+} from '../types/media';
 import { MediaImage } from './MediaImage';
 
 interface CinemaPlayerProps {
   playback: PlaybackState;
   watchedEpisodeKeys: string[];
+  lang: AppLanguage;
+  preferredSourceIndex: number;
+  autoPlayNext?: boolean;
   onClose: () => void;
-  onChangeEpisode: (season: number, episode: number, episodeTitle?: string, still?: string | null) => void;
+  onChangeEpisode: (
+    season: number,
+    episode: number,
+    episodeTitle?: string,
+    still?: string | null
+  ) => void;
+  onDownloadCurrent: (
+    item: MediaItem,
+    season: number,
+    episode: number,
+    seasons: SeasonGroup[]
+  ) => void;
   onNotify: (message: string) => void;
 }
 
 /**
- * Fullscreen ad-free cinema player.
- * Automatically uses the default ad-free stream behind the scenes without
- * exposing any technical metadata, server names, or source controls.
+ * Fullscreen ad-free cinema player with anonymized server selection and quick download trigger.
+ * Never displays raw source URLs or provider brand names.
  */
 export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   playback,
   watchedEpisodeKeys,
+  lang,
+  preferredSourceIndex,
+  autoPlayNext = true,
   onClose,
   onChangeEpisode,
+  onDownloadCurrent,
   onNotify,
 }) => {
+  const strings = getStrings(lang);
   const { item, season, episode, episodeTitle } = playback;
+  const serverOptions = useMemo(() => getAnonymizedServerOptions(lang), [lang]);
 
   const [seasons, setSeasons] = useState<SeasonGroup[]>(playback.seasons ?? []);
   const [drawerSeason, setDrawerSeason] = useState<number>(season);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [serverMenuOpen, setServerMenuOpen] = useState(false);
 
+  const [selectedSourceIndex, setSelectedSourceIndex] = useState<number>(preferredSourceIndex);
   const [resolving, setResolving] = useState(true);
   const [frameReady, setFrameReady] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -55,7 +87,10 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
 
   const watchedSet = useMemo(() => new Set(watchedEpisodeKeys), [watchedEpisodeKeys]);
 
-  // Load seasons quietly in background if quick-played from a shelf card
+  useEffect(() => {
+    setSelectedSourceIndex(preferredSourceIndex);
+  }, [preferredSourceIndex]);
+
   useEffect(() => {
     if (item.isFeatureFilm) {
       setSeasons([]);
@@ -83,7 +118,6 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     setDrawerSeason(season);
   }, [season]);
 
-  // Resolve silent numeric ID when title changes
   useEffect(() => {
     let active = true;
     setResolving(true);
@@ -113,7 +147,6 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     };
   }, [item.uid]);
 
-  // Build stream URL (always starts at index 0 -> Cinezo Live ad-free automatically)
   useEffect(() => {
     if (!resolvedTarget) return;
     let active = true;
@@ -125,6 +158,8 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       season,
       episode,
       attemptIndex,
+      preferredSourceIndex: selectedSourceIndex,
+      lang,
     }).then((res) => {
       if (!active) return;
       setStreamUrl(res.url);
@@ -132,7 +167,6 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       setResolving(false);
     });
 
-    // Safety timer so loading veil always clears cleanly
     const veilTimer = window.setTimeout(() => {
       if (active) setFrameReady(true);
     }, 3200);
@@ -141,15 +175,15 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       active = false;
       window.clearTimeout(veilTimer);
     };
-  }, [resolvedTarget, season, episode, attemptIndex, reloadNonce]);
+  }, [resolvedTarget, season, episode, attemptIndex, reloadNonce, selectedSourceIndex, lang]);
 
-  // Lock page scroll & handle Escape
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (drawerOpen) setDrawerOpen(false);
+        if (serverMenuOpen) setServerMenuOpen(false);
+        else if (drawerOpen) setDrawerOpen(false);
         else onClose();
       }
     };
@@ -158,9 +192,8 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [drawerOpen, onClose]);
+  }, [drawerOpen, serverMenuOpen, onClose]);
 
-  // Flatten episodes for seamless prev/next binge transitions
   const flatEpisodes = useMemo<EpisodeItem[]>(() => {
     return seasons.flatMap((g) => g.episodes);
   }, [seasons]);
@@ -171,7 +204,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
 
   const prevEpisode = currentFlatIdx > 0 ? flatEpisodes[currentFlatIdx - 1] : null;
   const nextEpisode =
-    currentFlatIdx >= 0 && currentFlatIdx < flatEpisodes.length - 1
+    autoPlayNext && currentFlatIdx >= 0 && currentFlatIdx < flatEpisodes.length - 1
       ? flatEpisodes[currentFlatIdx + 1]
       : null;
 
@@ -183,40 +216,54 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   const handleRestart = useCallback(() => {
     setFrameReady(false);
     setReloadNonce((n) => n + 1);
-    onNotify('جارٍ إعادة التشغيل...');
-  }, [onNotify]);
+    onNotify(strings.player.preparing);
+  }, [onNotify, strings.player.preparing]);
 
-  const handleTryAlternate = useCallback(() => {
+  const handleSelectServer = (idx: number) => {
+    setServerMenuOpen(false);
+    setSelectedSourceIndex(idx);
+    setAttemptIndex(0);
     setFrameReady(false);
-    setAttemptIndex((idx) => idx + 1);
-    onNotify('جارٍ تحسين العرض...');
-  }, [onNotify]);
+    const chosen = serverOptions.find((s) => s.index === idx);
+    if (chosen) {
+      onNotify(chosen.label);
+    }
+  };
 
   const subtitleText = item.isFeatureFilm
-    ? item.year || 'فيلم'
-    : `الموسم ${season} · الحلقة ${episode}${episodeTitle ? ` — ${episodeTitle}` : ''}`;
+    ? item.year || strings.nav.movies
+    : `${formatSeasonLabel(season, lang)} · ${strings.detail.episodeWord} ${episode}${
+        episodeTitle ? ` — ${episodeTitle}` : ''
+      }`;
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`مشاهدة ${item.title}`}
+      aria-label={item.title}
       className="fixed inset-0 z-[70] bg-black flex flex-col select-none"
     >
-      {/* Whisper-thin Apple cinema header bar */}
-      <header className="h-14 sm:h-16 px-3 sm:px-6 bg-[#0a0a0c]/95 border-b border-white/[0.08] flex items-center justify-between gap-4 shrink-0">
+      {/* Header bar */}
+      <header className="h-14 sm:h-16 px-3 sm:px-6 bg-[#0a0a0c]/95 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onClose}
             className="h-9 px-3 sm:px-3.5 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-[#f5f5f7] text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <ArrowRight className="w-4 h-4" />
-            <span className="hidden sm:inline">رجوع</span>
+            {lang === 'en' ? (
+              <ArrowLeft className="w-4 h-4" />
+            ) : (
+              <ArrowRight className="w-4 h-4" />
+            )}
+            <span className="hidden sm:inline">{strings.player.back}</span>
           </button>
 
           <div className="min-w-0">
-            <h1 dir="auto" className="text-[14px] sm:text-[15.5px] font-semibold text-[#f5f5f7] truncate leading-tight">
+            <h1
+              dir="auto"
+              className="text-[14px] sm:text-[15.5px] font-semibold text-[#f5f5f7] truncate leading-tight"
+            >
               {item.title}
             </h1>
             <p className="text-[11.5px] sm:text-[12px] text-[#86868b] truncate tabular-nums">
@@ -225,7 +272,6 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
           </div>
         </div>
 
-        {/* Clean consumer playback controls — zero technical jargon */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {!item.isFeatureFilm && prevEpisode && (
             <button
@@ -239,12 +285,12 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                   prevEpisode.still
                 );
               }}
-              title="الحلقة السابقة"
-              aria-label="الحلقة السابقة"
+              title={strings.player.prevEp}
+              aria-label={strings.player.prevEp}
               className="h-9 w-9 sm:w-auto sm:px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#f5f5f7] text-[12.5px] font-medium inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
-              <span className="hidden lg:inline">السابقة</span>
+              <span className="hidden lg:inline">{strings.player.prevEp}</span>
             </button>
           )}
 
@@ -260,11 +306,11 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                   nextEpisode.still
                 );
               }}
-              title="الحلقة التالية"
-              aria-label="الحلقة التالية"
+              title={strings.player.nextEp}
+              aria-label={strings.player.nextEp}
               className="h-9 px-3 rounded-full bg-[#f5f5f7] hover:bg-white text-[#08080a] text-[12.5px] font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <span className="hidden sm:inline">الحلقة التالية</span>
+              <span className="hidden sm:inline">{strings.player.nextEp}</span>
               <ChevronLeft className="w-4 h-4" />
             </button>
           )}
@@ -272,7 +318,10 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
           {!item.isFeatureFilm && seasons.length > 0 && (
             <button
               type="button"
-              onClick={() => setDrawerOpen((v) => !v)}
+              onClick={() => {
+                setServerMenuOpen(false);
+                setDrawerOpen((v) => !v);
+              }}
               className={`h-9 px-3 rounded-full text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 drawerOpen
                   ? 'bg-white/25 text-white'
@@ -280,17 +329,28 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
               }`}
             >
               <ListVideo className="w-4 h-4" />
-              <span className="hidden md:inline">الحلقات</span>
+              <span className="hidden md:inline">{strings.player.episodes}</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => onDownloadCurrent(item, season, episode, seasons)}
+            title={strings.player.download}
+            aria-label={strings.player.download}
+            className="h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#f5f5f7] text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span className="hidden md:inline">{strings.player.download}</span>
+          </button>
 
           {!unavailable && streamUrl && (
             <>
               <button
                 type="button"
                 onClick={handleRestart}
-                title="إعادة التشغيل"
-                aria-label="إعادة التشغيل"
+                title={strings.player.restart}
+                aria-label={strings.player.restart}
                 className="h-9 w-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#d1d1d6] hover:text-white inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
@@ -298,12 +358,19 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
 
               <button
                 type="button"
-                onClick={handleTryAlternate}
-                title="لا يعمل العرض؟ جرّب تحسين التشغيل"
-                className="h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#d1d1d6] hover:text-white text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  setServerMenuOpen((v) => !v);
+                }}
+                title={strings.player.switchServer}
+                className={`h-9 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  serverMenuOpen
+                    ? 'bg-[#0a84ff] text-white'
+                    : 'bg-white/[0.08] hover:bg-white/[0.16] text-[#d1d1d6] hover:text-white'
+                }`}
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">تحسين التشغيل</span>
+                <Server className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{strings.player.switchServer}</span>
               </button>
             </>
           )}
@@ -315,17 +382,17 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
         {unavailable ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
             <p className="text-xl font-semibold text-[#f5f5f7]">
-              هذا العمل غير متاح للمشاهدة حالياً
+              {strings.player.unavailableTitle}
             </p>
             <p className="mt-2 text-[14px] text-[#86868b] max-w-md leading-relaxed">
-              نعمل على تحديث المكتبة باستمرار. يمكنك العودة واختيار عمل آخر للمشاهدة الفورية.
+              {strings.player.unavailableDesc}
             </p>
             <button
               type="button"
               onClick={onClose}
               className="mt-6 h-11 px-7 rounded-xl bg-[#f5f5f7] hover:bg-white text-[#08080a] text-[14px] font-semibold transition-colors cursor-pointer"
             >
-              العودة للتصفح
+              {strings.player.backToBrowse}
             </button>
           </div>
         ) : (
@@ -349,28 +416,78 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
               />
             )}
 
-            {/* Smooth loading veil while frame warms up */}
             {(resolving || !frameReady) && (
               <div className="absolute inset-0 bg-[#050507] flex flex-col items-center justify-center gap-4 pointer-events-none transition-opacity duration-300">
                 <Loader2 className="w-8 h-8 animate-spin text-[#f5f5f7]" strokeWidth={1.75} />
-                <p className="text-[14px] text-[#a1a1a6]">جارٍ تجهيز المشاهدة...</p>
+                <p className="text-[14px] text-[#a1a1a6]">{strings.player.preparing}</p>
               </div>
             )}
           </>
         )}
 
-        {/* Slide-over Apple glass Episodes drawer */}
-        {drawerOpen && !item.isFeatureFilm && seasons.length > 0 && (
+        {/* Anonymized Server Switcher drawer (never reveals URLs or provider names) */}
+        {serverMenuOpen && (
           <aside
-            aria-label="قائمة الحلقات"
-            className="absolute inset-y-0 left-0 z-20 w-full max-w-sm sm:max-w-md apple-glass border-r border-white/[0.12] flex flex-col shadow-2xl"
+            aria-label={strings.player.serversTitle}
+            className={`absolute inset-y-0 ${
+              lang === 'en' ? 'right-0 border-l' : 'left-0 border-r'
+            } z-30 w-full max-w-xs sm:max-w-sm apple-glass border-white/[0.12] flex flex-col shadow-2xl`}
           >
             <div className="p-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
-              <h2 className="text-[16px] font-semibold text-[#f5f5f7]">الحلقات</h2>
+              <h2 className="text-[15.5px] font-semibold text-[#f5f5f7]">
+                {strings.player.serversTitle}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setServerMenuOpen(false)}
+                aria-label={strings.detail.close}
+                className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] text-white flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+              {serverOptions.map((opt) => {
+                const active = selectedSourceIndex === opt.index;
+                return (
+                  <button
+                    key={opt.index}
+                    type="button"
+                    onClick={() => handleSelectServer(opt.index)}
+                    className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#0a84ff]/20 border border-[#0a84ff]/50 text-[#f5f5f7]'
+                        : 'bg-white/[0.04] hover:bg-white/[0.09] text-[#d1d1d6]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-medium truncate">{opt.label}</p>
+                      <p className="text-[11px] text-[#86868b] mt-0.5">{opt.badge}</p>
+                    </div>
+                    {active && <Check className="w-4 h-4 text-[#0a84ff] shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </aside>
+        )}
+
+        {/* Slide-over Episodes drawer */}
+        {drawerOpen && !item.isFeatureFilm && seasons.length > 0 && (
+          <aside
+            aria-label={strings.player.episodes}
+            className={`absolute inset-y-0 ${
+              lang === 'en' ? 'right-0 border-l' : 'left-0 border-r'
+            } z-20 w-full max-w-sm sm:max-w-md apple-glass border-white/[0.12] flex flex-col shadow-2xl`}
+          >
+            <div className="p-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
+              <h2 className="text-[16px] font-semibold text-[#f5f5f7]">
+                {strings.player.episodes}
+              </h2>
               <button
                 type="button"
                 onClick={() => setDrawerOpen(false)}
-                aria-label="إغلاق قائمة الحلقات"
+                aria-label={strings.detail.close}
                 className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] text-white flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -390,7 +507,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                         : 'bg-white/[0.07] text-[#a1a1a6] hover:text-white'
                     }`}
                   >
-                    {group.label}
+                    {formatSeasonLabel(group.season, lang)}
                   </button>
                 ))}
               </div>
@@ -409,7 +526,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                       setDrawerOpen(false);
                       onChangeEpisode(ep.season, ep.number, ep.title, ep.still);
                     }}
-                    className={`w-full p-2 rounded-xl flex items-center gap-3 text-right transition-colors cursor-pointer ${
+                    className={`w-full p-2 rounded-xl flex items-center gap-3 text-start transition-colors cursor-pointer ${
                       isPlaying
                         ? 'bg-white/[0.16] ring-1 ring-white/[0.22]'
                         : 'hover:bg-white/[0.07]'
@@ -427,13 +544,18 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 text-[11.5px] text-[#a1a1a6] tabular-nums">
                         <span className={isPlaying ? 'text-[#0a84ff] font-semibold' : ''}>
-                          {isPlaying ? `يُعرض الآن · ح${ep.number}` : `الحلقة ${ep.number}`}
+                          {isPlaying
+                            ? `${strings.player.nowPlaying} · E${ep.number}`
+                            : `${strings.detail.episodeWord} ${ep.number}`}
                         </span>
                         {isWatched && !isPlaying && (
                           <CheckCircle2 className="w-3 h-3 text-[#a1a1a6]" />
                         )}
                       </div>
-                      <p dir="auto" className="text-[13.5px] font-medium text-[#f5f5f7] truncate mt-0.5">
+                      <p
+                        dir="auto"
+                        className="text-[13.5px] font-medium text-[#f5f5f7] truncate mt-0.5"
+                      >
                         {ep.title}
                       </p>
                     </div>

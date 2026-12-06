@@ -1,7 +1,8 @@
 import React from 'react';
 import { Bookmark, Check, Play, Star, X } from 'lucide-react';
-import { formatKindArabic } from '../data/localization';
-import type { ContinueWatchingEntry, MediaItem } from '../types/media';
+import { getStrings } from '../data/i18n';
+import { formatKindArabic, formatSeasonLabel, translateGenre } from '../data/localization';
+import type { AppLanguage, ContinueWatchingEntry, MediaItem } from '../types/media';
 import { MediaImage } from './MediaImage';
 
 interface MediaCardProps {
@@ -9,6 +10,8 @@ interface MediaCardProps {
   variant?: 'poster' | 'landscape' | 'top10';
   rank?: number;
   inWatchlist?: boolean;
+  lang?: AppLanguage;
+  showRatings?: boolean;
   onSelect: (item: MediaItem) => void;
   onQuickPlay?: (item: MediaItem) => void;
   onToggleWatchlist?: (item: MediaItem) => void;
@@ -20,12 +23,17 @@ export const MediaCard: React.FC<MediaCardProps> = ({
   variant = 'poster',
   rank,
   inWatchlist = false,
+  lang = 'ar',
+  showRatings = true,
   onSelect,
   onQuickPlay,
   onToggleWatchlist,
   className = '',
 }) => {
-  const primaryGenre = item.genres[0] || formatKindArabic(item.kind, item.isFeatureFilm);
+  const strings = getStrings(lang);
+  const primaryGenre = item.genres[0]
+    ? translateGenre(item.genres[0], lang)
+    : formatKindArabic(item.kind, item.isFeatureFilm, lang);
 
   if (variant === 'landscape') {
     return (
@@ -40,7 +48,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
               onSelect(item);
             }
           }}
-          className="block w-full text-right cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] rounded-xl"
+          className="block w-full text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] rounded-xl"
           aria-label={item.title}
         >
           <div className="relative aspect-video rounded-2xl overflow-hidden bg-[#141417] ring-1 ring-white/[0.08] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.025] group-hover:ring-white/[0.2] group-hover:shadow-[0_20px_42px_-16px_rgba(0,0,0,0.85)]">
@@ -53,7 +61,6 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/82 via-black/15 to-transparent opacity-85 group-hover:opacity-95 transition-opacity duration-300" />
 
-            {/* Subtle hover action overlay */}
             <div className="absolute top-3 left-3 flex items-center gap-2 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
               {onToggleWatchlist && (
                 <button
@@ -62,7 +69,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                     e.stopPropagation();
                     onToggleWatchlist(item);
                   }}
-                  aria-label={inWatchlist ? 'إزالة من قائمتي' : 'إضافة إلى قائمتي'}
+                  aria-label={inWatchlist ? strings.hero.removeWatchlist : strings.hero.addWatchlist}
                   className="w-8 h-8 rounded-full apple-glass-button flex items-center justify-center text-white cursor-pointer"
                 >
                   {inWatchlist ? (
@@ -79,7 +86,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                     e.stopPropagation();
                     onQuickPlay(item);
                   }}
-                  aria-label={`تشغيل ${item.title}`}
+                  aria-label={`${strings.hero.watchNow}: ${item.title}`}
                   className="w-8 h-8 rounded-full bg-[#f5f5f7] text-[#08080a] flex items-center justify-center hover:bg-white transition-colors cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-current mr-[-1px]" />
@@ -102,7 +109,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                     <span>{item.year}</span>
                   </>
                 )}
-                {item.rating !== null && (
+                {showRatings && item.rating !== null && (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="inline-flex items-center gap-0.5 text-[#f5f5f7]">
@@ -138,8 +145,8 @@ export const MediaCard: React.FC<MediaCardProps> = ({
               onSelect(item);
             }
           }}
-          className="flex-1 min-w-0 text-right cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] rounded-xl"
-          aria-label={`المركز ${rank}: ${item.title}`}
+          className="flex-1 min-w-0 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] rounded-xl"
+          aria-label={`#${rank}: ${item.title}`}
         >
           <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#141417] ring-1 ring-white/[0.08] transition-transform duration-300 ease-out group-hover:scale-[1.03] group-hover:ring-white/[0.2]">
             <MediaImage
@@ -156,7 +163,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   e.stopPropagation();
                   onQuickPlay(item);
                 }}
-                aria-label={`تشغيل ${item.title}`}
+                aria-label={`${strings.hero.watchNow}: ${item.title}`}
                 className="absolute bottom-3 left-3 w-9 h-9 rounded-full bg-[#f5f5f7] text-[#08080a] flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current mr-[-1px]" />
@@ -167,8 +174,8 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             {item.title}
           </h3>
           <p className="mt-0.5 text-[12px] text-[#86868b] truncate tabular-nums">
-            {formatKindArabic(item.kind, item.isFeatureFilm)}
-            {item.rating !== null ? ` · ${item.rating.toFixed(1)}` : ''}
+            {formatKindArabic(item.kind, item.isFeatureFilm, lang)}
+            {showRatings && item.rating !== null ? ` · ${item.rating.toFixed(1)}` : ''}
           </p>
         </div>
       </article>
@@ -188,7 +195,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
             onSelect(item);
           }
         }}
-        className="block w-full text-right cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] rounded-xl"
+        className="block w-full text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] rounded-xl"
         aria-label={item.title}
       >
         <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#141417] ring-1 ring-white/[0.08] transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03] group-hover:ring-white/[0.22] group-hover:shadow-[0_18px_36px_-14px_rgba(0,0,0,0.85)]">
@@ -208,7 +215,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   e.stopPropagation();
                   onToggleWatchlist(item);
                 }}
-                aria-label={inWatchlist ? 'إزالة من قائمتي' : 'إضافة إلى قائمتي'}
+                aria-label={inWatchlist ? strings.hero.removeWatchlist : strings.hero.addWatchlist}
                 className="w-8 h-8 rounded-full apple-glass-button flex items-center justify-center text-white cursor-pointer"
               >
                 {inWatchlist ? (
@@ -228,7 +235,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                   e.stopPropagation();
                   onQuickPlay(item);
                 }}
-                aria-label={`تشغيل ${item.title}`}
+                aria-label={`${strings.hero.watchNow}: ${item.title}`}
                 className="w-9 h-9 rounded-full bg-[#f5f5f7] text-[#08080a] flex items-center justify-center hover:bg-white transition-colors cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5 fill-current mr-[-1px]" />
@@ -252,7 +259,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
                 <span>{item.year}</span>
               </>
             )}
-            {item.rating !== null && (
+            {showRatings && item.rating !== null && (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-0.5 text-[#a1a1a6]">
@@ -270,6 +277,7 @@ export const MediaCard: React.FC<MediaCardProps> = ({
 
 interface ContinueCardProps {
   entry: ContinueWatchingEntry;
+  lang?: AppLanguage;
   onResume: (entry: ContinueWatchingEntry) => void;
   onOpenDetail: (item: MediaItem) => void;
   onRemove: (uid: string) => void;
@@ -277,10 +285,12 @@ interface ContinueCardProps {
 
 export const ContinueWatchingCard: React.FC<ContinueCardProps> = ({
   entry,
+  lang = 'ar',
   onResume,
   onOpenDetail,
   onRemove,
 }) => {
+  const strings = getStrings(lang);
   const { item, season, episode, episodeTitle, episodeStill, progress } = entry;
   const pct = Math.max(8, Math.min(96, Math.round(progress * 100)));
 
@@ -297,7 +307,7 @@ export const ContinueWatchingCard: React.FC<ContinueCardProps> = ({
           }
         }}
         className="relative aspect-video rounded-xl overflow-hidden bg-[#141417] ring-1 ring-white/[0.08] cursor-pointer transition-transform duration-300 ease-out group-hover:scale-[1.02] group-hover:ring-white/[0.2]"
-        aria-label={`متابعة مشاهدة ${item.title}`}
+        aria-label={item.title}
       >
         <MediaImage
           src={episodeStill || item.backdrop || item.poster}
@@ -313,7 +323,7 @@ export const ContinueWatchingCard: React.FC<ContinueCardProps> = ({
             e.stopPropagation();
             onRemove(item.uid);
           }}
-          aria-label={`إزالة ${item.title} من متابعة المشاهدة`}
+          aria-label={strings.download.remove}
           className="absolute top-2.5 left-2.5 w-7 h-7 rounded-full apple-glass-button flex items-center justify-center text-white/85 hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
@@ -325,12 +335,8 @@ export const ContinueWatchingCard: React.FC<ContinueCardProps> = ({
           </span>
         </div>
 
-        {/* Slim Apple TV+ progress track */}
         <div className="absolute inset-x-3.5 bottom-3 h-[3px] rounded-full bg-white/25 overflow-hidden">
-          <div
-            className="h-full bg-[#f5f5f7] rounded-full"
-            style={{ width: `${pct}%` }}
-          />
+          <div className="h-full bg-[#f5f5f7] rounded-full" style={{ width: `${pct}%` }} />
         </div>
       </div>
 
@@ -338,15 +344,15 @@ export const ContinueWatchingCard: React.FC<ContinueCardProps> = ({
         <button
           type="button"
           onClick={() => onOpenDetail(item)}
-          className="min-w-0 text-right cursor-pointer hover:opacity-80 transition-opacity"
+          className="min-w-0 text-start cursor-pointer hover:opacity-80 transition-opacity"
         >
           <h3 dir="auto" className="text-[14px] font-medium text-[#f5f5f7] truncate">
             {item.title}
           </h3>
           <p className="mt-0.5 text-[12px] text-[#86868b] truncate tabular-nums">
             {item.isFeatureFilm
-              ? 'متابعة الفيلم'
-              : `الموسم ${season ?? 1} · الحلقة ${episode ?? 1}${episodeTitle ? ` — ${episodeTitle}` : ''}`}
+              ? strings.detail.resumeMovie
+              : `${formatSeasonLabel(season ?? 1, lang)} · ${strings.detail.episodeWord} ${episode ?? 1}${episodeTitle ? ` — ${episodeTitle}` : ''}`}
           </p>
         </button>
       </div>

@@ -1,122 +1,97 @@
-interface RawStreamEntry {
-  id: string;
-  embedType: string;
-  sandboxed?: boolean;
-  movieUrl: string;
-  tvUrl: string;
-  tag?: string;
-}
-
-interface RawConfigPayload {
-  streamingSources?: RawStreamEntry[];
-  metadataApis?: {
-    youtubeTrailer?: {
-      url?: string;
-    };
-  };
-}
+import {
+  ENCODED_DOWNLOAD_NODES,
+  ENCODED_NODES,
+  ENCODED_TRAILER_TEMPLATE,
+} from '../data/streamSources';
+import type { AppLanguage, VideoQuality } from '../types/media';
 
 export interface StreamResolution {
   url: string;
   sandboxed: boolean;
   attemptIndex: number;
   totalAvailable: number;
+  serverLabel: string;
 }
 
-const CONFIG_ASSET_PATH = '/assets/aistudio/cineglass-sources_f471b59a.json';
+export interface AnonymizedServerOption {
+  index: number;
+  label: string;
+  badge: string;
+}
 
-/**
- * Silent priority order: strictly starts with Cinezo Live (ad-free) by default.
- * Backup entries are only used silently if the user requests an alternate stream.
- */
-const PRIORITY_ORDER = [
-  'cinezo',
-  'vidbolt',
-  'vidlink',
-  'vidfast',
-  'vidcore',
-  'vidsrc_me',
-  'smashystream',
-  'nontongo',
-  'videasy',
-  'autoembed',
-  'vidsrc_cc',
-  'vidsrc_to',
-  'embed_su',
-  'vidsrc_pro',
-  'vidsrc_icu',
-  'vixsrc',
-  'vidbinge',
-  'multiembed',
-  'superembed',
-  'vidsrc_net',
-  'vidsrc_rip',
-  'autoembed_co',
-  'moviesapi',
-  'two_embed',
-  'moviee',
-  'vidify',
-  'vidlove',
-  'warezcdn',
-  'vidsrc_in',
-  'vidsrc_pm',
-];
-
-const DEFAULT_PRIMARY: RawStreamEntry = {
-  id: 'cinezo',
-  embedType: 'iframe',
-  sandboxed: true,
-  movieUrl: 'https://player.cinezo.live/embed/movie/{tmdbId}',
-  tvUrl: 'https://player.cinezo.live/embed/tv/{tmdbId}/{season}/{episode}',
-};
-
-const DEFAULT_TRAILER_TEMPLATE =
-  'https://www.youtube-nocookie.com/embed/{youtubeKey}?autoplay=1&controls=1&modestbranding=1&rel=0&iv_load_policy=3&enablejsapi=1';
-
-let cachedStreams: RawStreamEntry[] | null = null;
-let cachedTrailerTemplate: string = DEFAULT_TRAILER_TEMPLATE;
-let loadPromise: Promise<RawStreamEntry[]> | null = null;
-
-function orderStreams(entries: RawStreamEntry[]): RawStreamEntry[] {
-  const inlineOnly = entries.filter(
-    (entry) => entry.embedType === 'iframe' && entry.id !== 'helium'
-  );
-  const rank = (id: string) => {
-    const idx = PRIORITY_ORDER.indexOf(id);
-    return idx === -1 ? PRIORITY_ORDER.length + 10 : idx;
-  };
-  const sorted = [...inlineOnly].sort((a, b) => rank(a.id) - rank(b.id));
-  if (sorted.length === 0 || sorted[0].id !== 'cinezo') {
-    const withoutPrimary = sorted.filter((s) => s.id !== 'cinezo');
-    return [DEFAULT_PRIMARY, ...withoutPrimary];
+function decodeTemplate(b64: string): string {
+  try {
+    return atob(b64);
+  } catch {
+    return '';
   }
-  return sorted;
 }
 
-export async function ensureStreamConfig(): Promise<RawStreamEntry[]> {
-  if (cachedStreams) return cachedStreams;
-  if (loadPromise) return loadPromise;
+const DECODED_STREAMS = ENCODED_NODES.map((node) => ({
+  sandboxed: node.sandboxed,
+  tier: node.tier,
+  movieUrl: decodeTemplate(node.m),
+  tvUrl: decodeTemplate(node.t),
+}));
 
-  loadPromise = (async () => {
-    try {
-      const response = await fetch(CONFIG_ASSET_PATH);
-      if (!response.ok) throw new Error('config_unavailable');
-      const data = (await response.json()) as RawConfigPayload;
-      if (data.metadataApis?.youtubeTrailer?.url) {
-        cachedTrailerTemplate = data.metadataApis.youtubeTrailer.url;
-      }
-      if (Array.isArray(data.streamingSources) && data.streamingSources.length > 0) {
-        cachedStreams = orderStreams(data.streamingSources);
-        return cachedStreams;
-      }
-    } catch {
-      // Silently fall back to default primary ad-free entry
-    }
-    cachedStreams = [DEFAULT_PRIMARY];
-    return cachedStreams;
-  })();
+const DECODED_DOWNLOADS = ENCODED_DOWNLOAD_NODES.map((node) => ({
+  movieUrl: decodeTemplate(node.m),
+  tvUrl: decodeTemplate(node.t),
+}));
 
-  return loadPromise;
+const TRAILER_TEMPLATE = decodeTemplate(ENCODED_TRAILER_TEMPLATE);
+
+export function getAnonymizedServerOptions(lang: AppLanguage = 'ar'): AnonymizedServerOption[] {
+  const autoOption: AnonymizedServerOption = {
+    index: -1,
+    label: lang === 'en' ? 'Automatic (Best Available)' : 'تلقائي (الأسرع والأفضل)',
+    badge: lang === 'en' ? 'Recommended' : 'موصى به',
+  };
+
+  const list = DECODED_STREAMS.map((node, idx) => {
+    const num = idx + 1;
+    let badge = lang === 'en' ? 'Standard' : 'احتياطي';
+    if (node.tier === 'adfree') badge = lang === 'en' ? 'Ad-Free' : 'بدون إعلانات';
+    else if (node.tier === 'fast') badge = lang === 'en' ? 'High Speed' : 'سريع';
+    else if (node.tier === 'dl') badge = lang === 'en' ? 'Multi-Feature' : 'متعدد المزايا';
+
+    return {
+      index: idx,
+      label: lang === 'en' ? `Server ${num}` : `خادم البث ${num}`,
+      badge,
+    };
+  });
+
+  return [autoOption, ...list];
+}
+
+export function getAnonymizedDownloadServers(lang: AppLanguage = 'ar'): Array<{
+  index: number;
+  label: string;
+  note: string;
+}> {
+  return [
+    {
+      index: 0,
+      label: lang === 'en' ? 'Download Node 1' : 'خادم التحميل 1',
+      note: lang === 'en' ? 'Direct · Fast' : 'مباشر · سريع',
+    },
+    {
+      index: 1,
+      label: lang === 'en' ? 'Download Node 2' : 'خادم التحميل 2',
+      note: lang === 'en' ? 'Mirror · HD/4K' : 'بديل · جودة عالية',
+    },
+    {
+      index: 2,
+      label: lang === 'en' ? 'Download Node 3' : 'خادم التحميل 3',
+      note: lang === 'en' ? 'Backup Stream' : 'خادم احتياطي',
+    },
+  ];
+}
+
+export async function ensureStreamConfig(): Promise<void> {
+  // Stream endpoints are embedded and resolved silently without external config fetches.
+  return Promise.resolve();
 }
 
 export async function buildStreamUrl(params: {
@@ -125,10 +100,16 @@ export async function buildStreamUrl(params: {
   season?: number;
   episode?: number;
   attemptIndex?: number;
+  preferredSourceIndex?: number;
+  lang?: AppLanguage;
 }): Promise<StreamResolution> {
-  const list = await ensureStreamConfig();
-  const safeIndex = Math.max(0, params.attemptIndex ?? 0) % list.length;
-  const chosen = list[safeIndex];
+  const total = DECODED_STREAMS.length;
+  const baseIdx =
+    typeof params.preferredSourceIndex === 'number' && params.preferredSourceIndex >= 0
+      ? params.preferredSourceIndex
+      : 0;
+  const safeIndex = ((baseIdx + (params.attemptIndex ?? 0)) % total + total) % total;
+  const chosen = DECODED_STREAMS[safeIndex];
   const template = params.isMovie ? chosen.movieUrl : chosen.tvUrl;
 
   const url = template
@@ -136,14 +117,37 @@ export async function buildStreamUrl(params: {
     .replaceAll('{season}', encodeURIComponent(String(params.season ?? 1)))
     .replaceAll('{episode}', encodeURIComponent(String(params.episode ?? 1)));
 
+  const lang = params.lang ?? 'ar';
   return {
     url,
     sandboxed: Boolean(chosen.sandboxed),
     attemptIndex: safeIndex,
-    totalAvailable: list.length,
+    totalAvailable: total,
+    serverLabel: lang === 'en' ? `Server ${safeIndex + 1}` : `خادم البث ${safeIndex + 1}`,
   };
 }
 
+export function buildDownloadUrl(params: {
+  playId: number;
+  isMovie: boolean;
+  season?: number;
+  episode?: number;
+  quality: VideoQuality;
+  serverIndex?: number;
+}): string {
+  const safeIdx = Math.max(0, Math.min(DECODED_DOWNLOADS.length - 1, params.serverIndex ?? 0));
+  const chosen = DECODED_DOWNLOADS[safeIdx];
+  const template = params.isMovie ? chosen.movieUrl : chosen.tvUrl;
+
+  const baseUrl = template
+    .replaceAll('{tmdbId}', encodeURIComponent(String(params.playId)))
+    .replaceAll('{season}', encodeURIComponent(String(params.season ?? 1)))
+    .replaceAll('{episode}', encodeURIComponent(String(params.episode ?? 1)));
+
+  const separator = baseUrl.includes('?') ? '&' : '?';
+  return `${baseUrl}${separator}quality=${encodeURIComponent(params.quality)}`;
+}
+
 export function buildTrailerUrl(youtubeKey: string): string {
-  return cachedTrailerTemplate.replace('{youtubeKey}', encodeURIComponent(youtubeKey.trim()));
+  return TRAILER_TEMPLATE.replace('{youtubeKey}', encodeURIComponent(youtubeKey.trim()));
 }

@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { AppLanguage } from '../types/media';
 
 interface ShelfRowProps {
   title: string;
   subtitle?: string;
   actionLabel?: string;
   onAction?: () => void;
+  lang?: AppLanguage;
   children: React.ReactNode;
   className?: string;
 }
@@ -15,12 +17,14 @@ export const ShelfRow: React.FC<ShelfRowProps> = ({
   subtitle,
   actionLabel,
   onAction,
+  lang = 'ar',
   children,
   className = '',
 }) => {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
+  const isRtl = lang === 'ar';
 
   const checkScroll = useCallback(() => {
     const el = scrollerRef.current;
@@ -31,11 +35,10 @@ export const ShelfRow: React.FC<ShelfRowProps> = ({
       setCanScrollNext(false);
       return;
     }
-    // Modern RTL horizontal scrollLeft goes from 0 to -maxScroll
-    const offset = Math.abs(el.scrollLeft);
+    const offset = isRtl ? Math.abs(el.scrollLeft) : el.scrollLeft;
     setCanScrollPrev(offset > 16);
     setCanScrollNext(offset < maxScroll - 16);
-  }, []);
+  }, [isRtl]);
 
   useEffect(() => {
     checkScroll();
@@ -51,8 +54,13 @@ export const ShelfRow: React.FC<ShelfRowProps> = ({
     const el = scrollerRef.current;
     if (!el) return;
     const step = Math.max(300, Math.round(el.clientWidth * 0.78));
-    // In RTL, advancing visually toward the left is negative delta
-    const delta = direction === 'next' ? -step : step;
+    const delta = isRtl
+      ? direction === 'next'
+        ? -step
+        : step
+      : direction === 'next'
+      ? step
+      : -step;
     el.scrollBy({ left: delta, behavior: 'smooth' });
   };
 
@@ -74,7 +82,11 @@ export const ShelfRow: React.FC<ShelfRowProps> = ({
             className="text-[13px] font-medium text-[#a1a1a6] hover:text-[#f5f5f7] inline-flex items-center gap-0.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>{actionLabel}</span>
-            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+            {isRtl ? (
+              <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+            )}
           </button>
         )}
       </div>
@@ -84,10 +96,12 @@ export const ShelfRow: React.FC<ShelfRowProps> = ({
           <button
             type="button"
             onClick={() => scrollByDirection('prev')}
-            aria-label={`التمرير للسابق في ${title}`}
-            className="hidden lg:flex absolute right-2 top-[38%] -translate-y-1/2 z-20 w-10 h-10 rounded-full apple-glass border border-white/[0.12] items-center justify-center text-[#f5f5f7] opacity-0 group-hover/shelf:opacity-100 transition-opacity duration-200 hover:bg-white/20 cursor-pointer"
+            aria-label={`Previous in ${title}`}
+            className={`hidden lg:flex absolute ${
+              isRtl ? 'right-2' : 'left-2'
+            } top-[38%] -translate-y-1/2 z-20 w-10 h-10 rounded-full apple-glass border border-white/[0.12] items-center justify-center text-[#f5f5f7] opacity-0 group-hover/shelf:opacity-100 transition-opacity duration-200 hover:bg-white/20 cursor-pointer`}
           >
-            <ChevronRight className="w-5 h-5" />
+            {isRtl ? <ChevronRight className="w-5 h-5" /> : <ChevronLeft className="w-5 h-5" />}
           </button>
         )}
 
@@ -95,10 +109,12 @@ export const ShelfRow: React.FC<ShelfRowProps> = ({
           <button
             type="button"
             onClick={() => scrollByDirection('next')}
-            aria-label={`التمرير للتالي في ${title}`}
-            className="hidden lg:flex absolute left-2 top-[38%] -translate-y-1/2 z-20 w-10 h-10 rounded-full apple-glass border border-white/[0.12] items-center justify-center text-[#f5f5f7] opacity-0 group-hover/shelf:opacity-100 transition-opacity duration-200 hover:bg-white/20 cursor-pointer"
+            aria-label={`Next in ${title}`}
+            className={`hidden lg:flex absolute ${
+              isRtl ? 'left-2' : 'right-2'
+            } top-[38%] -translate-y-1/2 z-20 w-10 h-10 rounded-full apple-glass border border-white/[0.12] items-center justify-center text-[#f5f5f7] opacity-0 group-hover/shelf:opacity-100 transition-opacity duration-200 hover:bg-white/20 cursor-pointer`}
           >
-            <ChevronLeft className="w-5 h-5" />
+            {isRtl ? <ChevronLeft className="w-5 h-5" /> : <ChevronRight className="w-5 h-5" />}
           </button>
         )}
 

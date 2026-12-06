@@ -1,26 +1,43 @@
 import React, { useEffect, useState } from 'react';
-import { Bookmark, Check, ChevronLeft, ChevronRight, Info, Play, Star } from 'lucide-react';
-import { formatKindArabic, formatRuntimeArabic } from '../data/localization';
-import type { MediaItem } from '../types/media';
+import {
+  Bookmark,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Info,
+  Play,
+  Star,
+} from 'lucide-react';
+import { getStrings } from '../data/i18n';
+import { formatKindArabic, formatRuntimeArabic, translateGenres } from '../data/localization';
+import type { AppLanguage, MediaItem } from '../types/media';
 import { MediaImage, TitleLogo } from './MediaImage';
 
 interface HeroShowcaseProps {
   items: MediaItem[];
   watchlistIds: Set<string>;
+  lang: AppLanguage;
+  showRatings?: boolean;
   onPlay: (item: MediaItem) => void;
   onSelect: (item: MediaItem) => void;
+  onDownload: (item: MediaItem) => void;
   onToggleWatchlist: (item: MediaItem) => void;
 }
 
 export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   items,
   watchlistIds,
+  lang,
+  showRatings = true,
   onPlay,
   onSelect,
+  onDownload,
   onToggleWatchlist,
 }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const strings = getStrings(lang);
 
   const count = items.length;
   const safeIndex = count > 0 ? activeIndex % count : 0;
@@ -43,15 +60,16 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   }
 
   const isSaved = watchlistIds.has(current.uid);
-  const runtime = formatRuntimeArabic(current.runtimeMinutes);
-  const topGenres = current.genres.slice(0, 2).join(' · ');
+  const runtime = formatRuntimeArabic(current.runtimeMinutes, lang);
+  const localizedGenres = translateGenres(current.genres, lang);
+  const topGenres = localizedGenres.slice(0, 2).join(' · ');
 
   const goPrev = () => setActiveIndex((prev) => (prev - 1 + count) % count);
   const goNext = () => setActiveIndex((prev) => (prev + 1) % count);
 
   return (
     <section
-      aria-label="أبرز العروض"
+      aria-label={strings.hero.featured}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       className="relative w-full h-[80vh] sm:h-[84vh] min-h-[540px] max-h-[880px] overflow-hidden bg-[#08080a]"
@@ -82,14 +100,18 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
         );
       })}
 
-      {/* Measured cinematic contrast scrims (RTL side + bottom + subtle top vignette) */}
+      {/* Measured cinematic contrast scrims */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 z-[2] bg-gradient-to-t from-[#08080a] via-[#08080a]/48 to-[#08080a]/15"
+        className="absolute inset-0 z-[2] bg-gradient-to-t from-[#08080a] via-[#08080a]/50 to-[#08080a]/15"
       />
       <div
         aria-hidden="true"
-        className="absolute inset-0 z-[2] bg-gradient-to-l from-[#08080a]/88 via-[#08080a]/32 to-transparent"
+        className={`absolute inset-0 z-[2] ${
+          lang === 'en'
+            ? 'bg-gradient-to-r from-[#08080a]/88 via-[#08080a]/35 to-transparent'
+            : 'bg-gradient-to-l from-[#08080a]/88 via-[#08080a]/35 to-transparent'
+        }`}
       />
 
       {/* Side slide chevrons on desktop */}
@@ -98,7 +120,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
           <button
             type="button"
             onClick={goPrev}
-            aria-label="العرض السابق"
+            aria-label={strings.hero.prevSlide}
             className="hidden lg:flex absolute right-5 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full apple-glass-button items-center justify-center text-white/80 hover:text-white transition-all opacity-0 hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
           >
             <ChevronRight className="w-5 h-5" />
@@ -106,7 +128,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
           <button
             type="button"
             onClick={goNext}
-            aria-label="العرض التالي"
+            aria-label={strings.hero.nextSlide}
             className="hidden lg:flex absolute left-5 top-1/2 -translate-y-1/2 z-10 w-11 h-11 rounded-full apple-glass-button items-center justify-center text-white/80 hover:text-white transition-all opacity-0 hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -119,7 +141,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
         <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-8">
           <div className="max-w-xl xl:max-w-2xl">
             <p className="text-[13px] font-medium text-[#d1d1d6] mb-3 tracking-wide">
-              {formatKindArabic(current.kind, current.isFeatureFilm)} مميز
+              {formatKindArabic(current.kind, current.isFeatureFilm, lang)} · {strings.hero.featured}
               {current.year ? ` · ${current.year}` : ''}
             </p>
 
@@ -131,15 +153,14 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               headingClassName="text-3xl sm:text-5xl lg:text-[56px] font-bold tracking-tight text-[#f5f5f7] leading-[1.08] text-balance"
             />
 
-            {/* Clean unboxed inline metadata separated by · */}
             <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] sm:text-[14px] text-[#d1d1d6] tabular-nums">
-              {current.rating !== null && (
+              {showRatings && current.rating !== null && (
                 <span className="inline-flex items-center gap-1 font-semibold text-[#f5f5f7]">
                   <Star className="w-3.5 h-3.5 fill-[#f5c518] text-[#f5c518]" aria-hidden="true" />
                   {current.rating.toFixed(1)}
                 </span>
               )}
-              {current.rating !== null && topGenres && <span aria-hidden="true">·</span>}
+              {showRatings && current.rating !== null && topGenres && <span aria-hidden="true">·</span>}
               {topGenres && <span>{topGenres}</span>}
               {runtime && (
                 <>
@@ -156,15 +177,14 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               {current.overview}
             </p>
 
-            {/* Primary Apple CTA + subtle glass secondary controls */}
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div className="mt-6 flex flex-wrap items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
                 onClick={() => onPlay(current)}
                 className="h-11 sm:h-12 px-6 sm:px-7 rounded-2xl bg-[#f5f5f7] hover:bg-white active:scale-[0.98] text-[#08080a] text-[14.5px] sm:text-[15px] font-semibold inline-flex items-center gap-2.5 shadow-[0_12px_28px_-8px_rgba(255,255,255,0.28)] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>شاهد الآن</span>
+                <span>{strings.hero.watchNow}</span>
               </button>
 
               <button
@@ -173,13 +193,23 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                 className="h-11 sm:h-12 px-5 sm:px-6 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f5f5f7] text-[14.5px] sm:text-[15px] font-medium inline-flex items-center gap-2 transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Info className="w-4 h-4" />
-                <span>التفاصيل</span>
+                <span>{strings.hero.details}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onDownload(current)}
+                aria-label={strings.hero.download}
+                title={strings.hero.download}
+                className="h-11 sm:h-12 w-11 sm:w-12 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f5f5f7] inline-flex items-center justify-center transition-all duration-150 shrink-0 cursor-pointer"
+              >
+                <Download className="w-4 h-4" strokeWidth={1.9} />
               </button>
 
               <button
                 type="button"
                 onClick={() => onToggleWatchlist(current)}
-                aria-label={isSaved ? 'إزالة من قائمتي' : 'إضافة إلى قائمتي'}
+                aria-label={isSaved ? strings.hero.removeWatchlist : strings.hero.addWatchlist}
                 className="h-11 sm:h-12 w-11 sm:w-12 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f5f5f7] inline-flex items-center justify-center transition-all duration-150 shrink-0 cursor-pointer"
               >
                 {isSaved ? (
@@ -191,9 +221,12 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
             </div>
           </div>
 
-          {/* Slim horizontal slide switcher */}
           {count > 1 && (
-            <div className="flex items-center gap-2 self-start lg:self-end" role="tablist" aria-label="اختر العرض المميز">
+            <div
+              className="flex items-center gap-2 self-start lg:self-end"
+              role="tablist"
+              aria-label={strings.hero.featured}
+            >
               {items.map((slide, idx) => {
                 const isCurrent = idx === safeIndex;
                 return (
@@ -202,7 +235,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                     type="button"
                     role="tab"
                     aria-selected={isCurrent}
-                    aria-label={`عرض ${slide.title}`}
+                    aria-label={slide.title}
                     onClick={() => setActiveIndex(idx)}
                     className="py-2 cursor-pointer group"
                   >

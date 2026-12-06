@@ -1,6 +1,40 @@
 export type MediaKind = 'series' | 'movie' | 'anime';
 
-export type NavSection = 'home' | 'series' | 'movies' | 'anime' | 'watchlist';
+export type NavSection =
+  | 'home'
+  | 'series'
+  | 'movies'
+  | 'anime'
+  | 'watchlist'
+  | 'downloads'
+  | 'settings';
+
+export type VideoQuality = '2160p' | '1080p' | '720p' | '480p';
+
+export type AppLanguage = 'ar' | 'en';
+
+export type MobileDockItemId =
+  | 'home'
+  | 'series'
+  | 'movies'
+  | 'anime'
+  | 'watchlist'
+  | 'downloads'
+  | 'search'
+  | 'settings';
+
+export interface AppSettings {
+  language: AppLanguage;
+  preferredSourceIndex: number; // -1 = automatic
+  preferredQuality: VideoQuality;
+  autoPlayNext: boolean;
+  saveProgress: boolean;
+  mobileBarEnabled: boolean;
+  mobileBarStyle: 'labeled' | 'compact';
+  mobileBarItems: MobileDockItemId[];
+  cardDensity: 'comfortable' | 'compact';
+  showRatings: boolean;
+}
 
 export interface MediaItem {
   /** Stable unique identifier used in routing & watchlist (e.g. tv-82, mv-tt1375666, an-16498) */
@@ -85,4 +119,18 @@ export interface PlaybackState {
   episode: number;
   episodeTitle?: string;
   seasons?: SeasonGroup[];
+}
+
+export interface DownloadEntry {
+  id: string;
+  item: MediaItem;
+  season?: number;
+  episode?: number;
+  episodeTitle?: string;
+  quality: VideoQuality;
+  serverIndex: number;
+  url: string;
+  createdAt: number;
+  kind: 'single' | 'season-pack';
+  episodeCount?: number;
 }

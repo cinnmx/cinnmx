@@ -3,15 +3,29 @@ import { MotionConfig } from 'motion/react';
 import { BrowseView } from './components/BrowseView';
 import { CinemaPlayer } from './components/CinemaPlayer';
 import { DetailView } from './components/DetailView';
+import { DownloadSheet } from './components/DownloadSheet';
+import { DownloadsView } from './components/DownloadsView';
 import { HeroShowcase } from './components/HeroShowcase';
 import { ContinueWatchingCard, MediaCard } from './components/MediaCard';
+import { MobileBottomBar } from './components/MobileBottomBar';
+import { PWABanner } from './components/PWABanner';
 import { SearchOverlay } from './components/SearchOverlay';
+import { SettingsView } from './components/SettingsView';
 import { ShelfRow, ShelfSkeleton } from './components/ShelfRow';
 import { SpotlightBanner } from './components/SpotlightBanner';
 import { TopNav } from './components/TopNav';
 import { WatchlistView } from './components/WatchlistView';
+import { getStrings } from './data/i18n';
 import {
+  applyDocumentLocale,
+  loadSettings,
+  saveSettings,
+} from './services/appSettings';
+import {
+  CURATED_LATEST_SERIES,
   fetchAnimeCatalog,
+  fetchLatestTVMazeShows,
+  fetchMediaByUid,
   fetchTVMazePage,
   fetchTVMazeTodaySchedule,
   fetchTopMovies,
@@ -23,46 +37,90 @@ import { ensureStreamConfig } from './services/playbackEngine';
 import {
   episodeKey,
   loadContinueWatching,
+  loadDownloads,
   loadWatchedEpisodes,
   loadWatchlist,
   saveContinueWatching,
+  saveDownloads,
   saveWatchedEpisodes,
   saveWatchlist,
 } from './services/userLibrary';
 import type {
+  AppLanguage,
+  AppSettings,
   ContinueWatchingEntry,
+  DownloadEntry,
   MediaItem,
   NavSection,
   PlaybackState,
   SeasonGroup,
 } from './types/media';
 
-const HOME_GENRES: Array<{ label: string; subtitle: string; target: 'series' | 'movies' }> = [
-  { label: 'دراما', subtitle: 'قصص إنسانية عميقة', target: 'series' },
-  { label: 'خيال علمي', subtitle: 'عوالم المستقبل والفضاء', target: 'series' },
-  { label: 'أكشن', subtitle: 'إيقاع سريع ومغامرات', target: 'movies' },
-  { label: 'إثارة', subtitle: 'تشويق حتى اللحظة الأخيرة', target: 'movies' },
-  { label: 'جريمة', subtitle: 'تحقيقات وألغاز مشوقة', target: 'series' },
-  { label: 'كوميديا', subtitle: 'أوقات خفيفة وممتعة', target: 'series' },
-  { label: 'غموض', subtitle: 'تفاصيل مخفية ومنعطفات', target: 'series' },
-  { label: 'فانتازيا', subtitle: 'ممالك وأساطير ملحمية', target: 'series' },
+const HOME_GENRES: Array<{
+  ar: string;
+  en: string;
+  subAr: string;
+  subEn: string;
+  target: 'series' | 'movies';
+}> = [
+  { ar: 'دراما', en: 'Drama', subAr: 'قصص إنسانية عميقة', subEn: 'Deep human stories', target: 'series' },
+  { ar: 'خيال علمي', en: 'Sci-Fi', subAr: 'عوالم المستقبل والفضاء', subEn: 'Future & space worlds', target: 'series' },
+  { ar: 'أكشن', en: 'Action', subAr: 'إيقاع سريع ومغامرات', subEn: 'High-stakes adrenaline', target: 'movies' },
+  { ar: 'إثارة', en: 'Thriller', subAr: 'تشويق حتى اللحظة الأخيرة', subEn: 'Edge-of-seat suspense', target: 'movies' },
+  { ar: 'جريمة', en: 'Crime', subAr: 'تحقيقات وألغاز مشوقة', subEn: 'Investigations & mystery', target: 'series' },
+  { ar: 'كوميديا', en: 'Comedy', subAr: 'أوقات خفيفة وممتعة', subEn: 'Witty & lighthearted', target: 'series' },
+  { ar: 'غموض', en: 'Mystery', subAr: 'تفاصيل مخفية ومنعطفات', subEn: 'Hidden twists & secrets', target: 'series' },
+  { ar: 'فانتازيا', en: 'Fantasy', subAr: 'ممالك وأساطير ملحمية', subEn: 'Epic realms & legends', target: 'series' },
 ];
 
-const VALID_SECTIONS: NavSection[] = ['home', 'series', 'movies', 'anime', 'watchlist'];
+const VALID_SECTIONS: NavSection[] = [
+  'home',
+  'series',
+  'movies',
+  'anime',
+  'watchlist',
+  'downloads',
+  'settings',
+];
 
-function readHashSection(): NavSection {
+function parseHashRoute(): { section: NavSection; titleUid: string | null } {
   try {
-    const raw = window.location.hash.replace(/^#/, '').toLowerCase() as NavSection;
-    if (VALID_SECTIONS.includes(raw)) return raw;
+    const raw = window.location.hash.replace(/^#/, '');
+    if (raw.toLowerCase().startsWith('title/')) {
+      const uid = decodeURIComponent(raw.slice(6)).trim();
+      if (uid) return { section: 'home', titleUid: uid };
+    }
+    const lower = raw.toLowerCase() as NavSection;
+    if (VALID_SECTIONS.includes(lower)) {
+      return { section: lower, titleUid: null };
+    }
   } catch {
     // ignore
   }
-  return 'home';
+  return { section: 'home', titleUid: null };
+}
+
+interface DownloadRequest {
+  item: MediaItem;
+  mode: 'episode' | 'season';
+  season: number;
+  episode: number;
+  seasons: SeasonGroup[];
 }
 
 export function App() {
-  const [section, setSection] = useState<NavSection>(() => readHashSection());
-  const [browseGenre, setBrowseGenre] = useState<string>('الكل');
+  const initialRoute = useMemo(() => parseHashRoute(), []);
+  const [section, setSection] = useState<NavSection>(initialRoute.section);
+  const [browseGenre, setBrowseGenre] = useState<string>('');
+
+  // App Settings & Language
+  const [settings, setSettings] = useState<AppSettings>(() => loadSettings());
+  const lang: AppLanguage = settings.language;
+  const strings = useMemo(() => getStrings(lang), [lang]);
+
+  useEffect(() => {
+    applyDocumentLocale(settings.language);
+  }, [settings.language]);
 
   // Catalog state
   const [homeData, setHomeData] = useState<HomeCatalogData | null>(null);
@@ -71,7 +129,7 @@ export function App() {
 
   const [seriesCatalog, setSeriesCatalog] = useState<MediaItem[]>([]);
   const [seriesSchedule, setSeriesSchedule] = useState<MediaItem[]>([]);
-  const [seriesPage, setSeriesPage] = useState(1);
+  const [seriesPage, setSeriesPage] = useState(0);
   const [seriesLoading, setSeriesLoading] = useState(false);
   const [seriesLoadingMore, setSeriesLoadingMore] = useState(false);
 
@@ -81,10 +139,11 @@ export function App() {
   const [animeCatalog, setAnimeCatalog] = useState<MediaItem[]>([]);
   const [animeLoading, setAnimeLoading] = useState(false);
 
-  // Overlays
+  // Overlays & Sheets
   const [searchOpen, setSearchOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<MediaItem | null>(null);
   const [playback, setPlayback] = useState<PlaybackState | null>(null);
+  const [downloadReq, setDownloadReq] = useState<DownloadRequest | null>(null);
 
   // User library
   const [watchlist, setWatchlist] = useState<MediaItem[]>(() => loadWatchlist());
@@ -94,6 +153,7 @@ export function App() {
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, string[]>>(() =>
     loadWatchedEpisodes()
   );
+  const [downloads, setDownloads] = useState<DownloadEntry[]>(() => loadDownloads());
 
   // Minimal floating toast
   const [toast, setToast] = useState<string | null>(null);
@@ -106,6 +166,11 @@ export function App() {
   }, []);
 
   const watchlistIds = useMemo(() => new Set(watchlist.map((i) => i.uid)), [watchlist]);
+
+  const handleUpdateSettings = useCallback((next: AppSettings) => {
+    setSettings(next);
+    saveSettings(next);
+  }, []);
 
   // Preload stream configuration silently & load Home catalog
   const bootstrapHome = useCallback(async () => {
@@ -128,6 +193,63 @@ export function App() {
     bootstrapHome();
   }, [bootstrapHome]);
 
+  // Resolve initial deep-link URL (#title/<uid>) on mount
+  useEffect(() => {
+    const uid = initialRoute.titleUid;
+    if (!uid) return;
+    let active = true;
+    fetchMediaByUid(uid).then((found) => {
+      if (active && found) {
+        setSelectedItem(found);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialRoute.titleUid]);
+
+  // Open detail view and push shareable URL hash (#title/<uid>)
+  const openDetail = useCallback((item: MediaItem) => {
+    setSelectedItem(item);
+    try {
+      const targetHash = `#title/${encodeURIComponent(item.uid)}`;
+      if (window.location.hash !== targetHash) {
+        window.history.pushState(null, '', targetHash);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const closeDetail = useCallback(() => {
+    setSelectedItem(null);
+    try {
+      const targetHash = section === 'home' ? '' : `#${section}`;
+      if (window.location.hash.startsWith('#title/')) {
+        window.history.pushState(null, '', targetHash || window.location.pathname);
+      }
+    } catch {
+      // ignore
+    }
+  }, [section]);
+
+  // Listen for browser back/forward navigation & external hash changes
+  useEffect(() => {
+    const onHashChange = () => {
+      const route = parseHashRoute();
+      if (route.titleUid) {
+        fetchMediaByUid(route.titleUid).then((found) => {
+          if (found) setSelectedItem(found);
+        });
+      } else {
+        setSelectedItem(null);
+        setSection(route.section);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
   // Global keyboard shortcut for Spotlight search (/ or ⌘K / Ctrl+K)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -136,38 +258,47 @@ export function App() {
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable);
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         if (!playback) setSearchOpen(true);
-      } else if (e.key === '/' && !inEditable && !selectedItem && !playback && !searchOpen) {
+      } else if (
+        e.key === '/' &&
+        !inEditable &&
+        !selectedItem &&
+        !playback &&
+        !searchOpen &&
+        !downloadReq
+      ) {
         e.preventDefault();
         setSearchOpen(true);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [playback, searchOpen, selectedItem]);
+  }, [playback, searchOpen, selectedItem, downloadReq]);
 
-  // Lazy-load Series catalog when visiting Series section
+  // Lazy-load Series catalog prioritizing newest 2024–2026 releases
   useEffect(() => {
     if (section !== 'series' || seriesCatalog.length > 0) return;
     let active = true;
     setSeriesLoading(true);
 
     Promise.allSettled([
+      fetchLatestTVMazeShows(),
       fetchTrendingSeries(),
-      fetchTVMazePage(0),
-      fetchTVMazePage(1),
       fetchTVMazeTodaySchedule(),
+      fetchTVMazePage(0),
     ])
-      .then(([hotRes, p0Res, p1Res, schedRes]) => {
+      .then(([latestRes, hotRes, schedRes, p0Res]) => {
         if (!active) return;
         const combined = [
+          ...CURATED_LATEST_SERIES,
+          ...(latestRes.status === 'fulfilled' ? latestRes.value : []),
           ...(hotRes.status === 'fulfilled' ? hotRes.value : []),
           ...(p0Res.status === 'fulfilled' ? p0Res.value : []),
-          ...(p1Res.status === 'fulfilled' ? p1Res.value : []),
         ];
         const seen = new Set<string>();
         const unique: MediaItem[] = [];
@@ -179,7 +310,7 @@ export function App() {
           unique.push(item);
         }
         setSeriesCatalog(unique);
-        setSeriesPage(1);
+        setSeriesPage(0);
         if (schedRes.status === 'fulfilled') setSeriesSchedule(schedRes.value);
       })
       .finally(() => {
@@ -210,11 +341,11 @@ export function App() {
       });
       setSeriesPage(nextPage);
     } catch {
-      notify('تعذر تحميل المزيد حالياً');
+      notify(strings.home.loadErrorTitle);
     } finally {
       setSeriesLoadingMore(false);
     }
-  }, [seriesLoadingMore, seriesPage, notify]);
+  }, [seriesLoadingMore, seriesPage, notify, strings.home.loadErrorTitle]);
 
   // Lazy-load Movies catalog
   useEffect(() => {
@@ -267,18 +398,9 @@ export function App() {
     };
   }, [section, animeCatalog.length]);
 
-  useEffect(() => {
-    const onHashChange = () => {
-      setSection(readHashSection());
-      setSelectedItem(null);
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, []);
-
   const handleNavigate = useCallback((next: NavSection) => {
     setSection(next);
-    setBrowseGenre('الكل');
+    setBrowseGenre('');
     setSelectedItem(null);
     try {
       const targetHash = next === 'home' ? '' : `#${next}`;
@@ -297,11 +419,11 @@ export function App() {
         const exists = prev.some((x) => x.uid === item.uid);
         const next = exists ? prev.filter((x) => x.uid !== item.uid) : [item, ...prev];
         saveWatchlist(next);
-        notify(exists ? 'تمت الإزالة من قائمتي' : 'تمت الإضافة إلى قائمتي');
+        notify(exists ? strings.hero.removeWatchlist : strings.hero.addWatchlist);
         return next;
       });
     },
-    [notify]
+    [notify, strings.hero.addWatchlist, strings.hero.removeWatchlist]
   );
 
   const recordContinueWatching = useCallback(
@@ -312,6 +434,7 @@ export function App() {
       episodeTitle?: string,
       episodeStill?: string | null
     ) => {
+      if (!settings.saveProgress) return;
       setContinueWatching((prev) => {
         const existing = prev.find((e) => e.item.uid === item.uid);
         const nextProgress = item.isFeatureFilm
@@ -347,7 +470,7 @@ export function App() {
         });
       }
     },
-    []
+    [settings.saveProgress]
   );
 
   const handleStartPlayback = useCallback(
@@ -361,7 +484,11 @@ export function App() {
       const existing = continueWatching.find((e) => e.item.uid === item.uid);
       const targetSeason = item.isFeatureFilm ? 1 : season ?? existing?.season ?? 1;
       const targetEpisode = item.isFeatureFilm ? 1 : episode ?? existing?.episode ?? 1;
-      const targetTitle = episodeTitle ?? (existing?.season === targetSeason && existing?.episode === targetEpisode ? existing.episodeTitle : undefined);
+      const targetTitle =
+        episodeTitle ??
+        (existing?.season === targetSeason && existing?.episode === targetEpisode
+          ? existing.episodeTitle
+          : undefined);
 
       const epStill = seasons
         ?.find((s) => s.season === targetSeason)
@@ -413,12 +540,76 @@ export function App() {
   const handleClearContinue = useCallback(() => {
     setContinueWatching([]);
     saveContinueWatching([]);
-    notify('تم مسح سجل المشاهدة');
-  }, [notify]);
+    notify(strings.settings.clearHistory);
+  }, [notify, strings.settings.clearHistory]);
+
+  const handleOpenDownload = useCallback(
+    (
+      item: MediaItem,
+      options?: {
+        mode?: 'episode' | 'season';
+        season?: number;
+        episode?: number;
+        seasons?: SeasonGroup[];
+      }
+    ) => {
+      setDownloadReq({
+        item,
+        mode: item.isFeatureFilm ? 'episode' : options?.mode ?? 'episode',
+        season: options?.season ?? 1,
+        episode: options?.episode ?? 1,
+        seasons: options?.seasons ?? [],
+      });
+    },
+    []
+  );
+
+  const handleRecordDownloads = useCallback((newEntries: DownloadEntry[]) => {
+    setDownloads((prev) => {
+      const next = [...newEntries, ...prev].slice(0, 80);
+      saveDownloads(next);
+      return next;
+    });
+  }, []);
+
+  const handleRemoveDownload = useCallback((id: string) => {
+    setDownloads((prev) => {
+      const next = prev.filter((d) => d.id !== id);
+      saveDownloads(next);
+      return next;
+    });
+  }, []);
+
+  const handleClearDownloads = useCallback(() => {
+    setDownloads([]);
+    saveDownloads([]);
+    notify(strings.settings.clearDownloads);
+  }, [notify, strings.settings.clearDownloads]);
+
+  const handleExportBackup = useCallback(() => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      settings,
+      watchlist,
+      continueWatching,
+      downloads,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = href;
+    a.download = `cinezo-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(href), 1500);
+    notify(strings.settings.exportBackup);
+  }, [settings, watchlist, continueWatching, downloads, notify, strings.settings.exportBackup]);
 
   const handlePickGenre = useCallback((genre: string, target: 'series' | 'movies' = 'movies') => {
     setSection(target);
     setBrowseGenre(genre);
+    setSelectedItem(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -439,415 +630,523 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="min-h-dvh bg-[#08080a] text-[#f5f5f7] flex flex-col">
-      <TopNav
-        activeSection={section}
-        onNavigate={handleNavigate}
-        onOpenSearch={() => setSearchOpen(true)}
-        watchlistCount={watchlist.length}
-      />
+        <TopNav
+          activeSection={section}
+          lang={lang}
+          onNavigate={handleNavigate}
+          onOpenSearch={() => setSearchOpen(true)}
+          watchlistCount={watchlist.length}
+        />
 
-      <main className="flex-1">
-        {section === 'home' && (
-          <>
-            <HeroShowcase
-              items={homeData?.heroItems ?? []}
-              watchlistIds={watchlistIds}
-              onPlay={(m) => handleStartPlayback(m)}
-              onSelect={(m) => setSelectedItem(m)}
-              onToggleWatchlist={handleToggleWatchlist}
-            />
+        <main className={`flex-1 ${settings.mobileBarEnabled ? 'pb-16 md:pb-0' : ''}`}>
+          {section === 'home' && (
+            <>
+              <HeroShowcase
+                items={homeData?.heroItems ?? []}
+                watchlistIds={watchlistIds}
+                lang={lang}
+                showRatings={settings.showRatings}
+                onPlay={(m) => handleStartPlayback(m)}
+                onSelect={openDetail}
+                onDownload={(m) => handleOpenDownload(m)}
+                onToggleWatchlist={handleToggleWatchlist}
+              />
 
-            <div className="relative z-10 -mt-4 sm:-mt-8 pb-24 space-y-12 sm:space-y-16">
-              {homeError ? (
-                <div className="max-w-md mx-auto px-4 py-20 text-center">
-                  <p className="text-lg font-semibold text-[#f5f5f7]">تعذر تحميل العروض الآن</p>
-                  <p className="mt-2 text-sm text-[#86868b]">
-                    يرجى التحقق من اتصال الإنترنت والمحاولة مرة أخرى.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={bootstrapHome}
-                    className="mt-6 h-10 px-6 rounded-xl bg-[#f5f5f7] text-[#08080a] text-sm font-semibold hover:bg-white transition-colors cursor-pointer"
-                  >
-                    إعادة المحاولة
-                  </button>
-                </div>
-              ) : homeLoading || !homeData ? (
-                <div className="pt-8 space-y-14">
-                  <ShelfSkeleton variant="landscape" count={4} />
-                  <ShelfSkeleton variant="poster" count={7} />
-                  <ShelfSkeleton variant="poster" count={7} />
-                </div>
-              ) : (
-                <>
-                  {/* Continue Watching row (shown automatically once user watches something) */}
-                  {continueWatching.length > 0 && (
-                    <ShelfRow
-                      title="متابعة المشاهدة"
-                      actionLabel="قائمتي"
-                      onAction={() => handleNavigate('watchlist')}
+              <div className="relative z-10 -mt-4 sm:-mt-8 pb-24 space-y-12 sm:space-y-16">
+                {homeError ? (
+                  <div className="max-w-md mx-auto px-4 py-20 text-center">
+                    <p className="text-lg font-semibold text-[#f5f5f7]">
+                      {strings.home.loadErrorTitle}
+                    </p>
+                    <p className="mt-2 text-sm text-[#86868b]">{strings.home.loadErrorDesc}</p>
+                    <button
+                      type="button"
+                      onClick={bootstrapHome}
+                      className="mt-6 h-10 px-6 rounded-xl bg-[#f5f5f7] text-[#08080a] text-sm font-semibold hover:bg-white transition-colors cursor-pointer"
                     >
-                      {continueWatching.map((entry) => (
-                        <ContinueWatchingCard
-                          key={entry.item.uid}
-                          entry={entry}
-                          onResume={handleResumeEntry}
-                          onOpenDetail={(m) => setSelectedItem(m)}
-                          onRemove={handleRemoveContinue}
-                        />
-                      ))}
-                    </ShelfRow>
-                  )}
+                      {strings.home.retry}
+                    </button>
+                  </div>
+                ) : homeLoading || !homeData ? (
+                  <div className="pt-8 space-y-14">
+                    <ShelfSkeleton variant="landscape" count={4} />
+                    <ShelfSkeleton variant="poster" count={7} />
+                    <ShelfSkeleton variant="poster" count={7} />
+                  </div>
+                ) : (
+                  <>
+                    {continueWatching.length > 0 && (
+                      <ShelfRow
+                        title={strings.home.continueWatching}
+                        actionLabel={strings.nav.watchlist}
+                        onAction={() => handleNavigate('watchlist')}
+                        lang={lang}
+                      >
+                        {continueWatching.map((entry) => (
+                          <ContinueWatchingCard
+                            key={entry.item.uid}
+                            entry={entry}
+                            lang={lang}
+                            onResume={handleResumeEntry}
+                            onOpenDetail={openDetail}
+                            onRemove={handleRemoveContinue}
+                          />
+                        ))}
+                      </ShelfRow>
+                    )}
 
-                  {/* Signature Apple TV+ 16:9 Landscape Shelf */}
-                  <ShelfRow
-                    title="الأكثر رواجاً اليوم"
-                    subtitle="أبرز الأعمال التي يشاهدها الجميع الآن"
-                  >
-                    {homeData.trendingNow.map((item) => (
-                      <MediaCard
-                        key={`tr-${item.uid}`}
-                        item={item}
-                        variant="landscape"
-                        inWatchlist={watchlistIds.has(item.uid)}
-                        onSelect={(m) => setSelectedItem(m)}
-                        onQuickPlay={(m) => handleStartPlayback(m)}
-                        onToggleWatchlist={handleToggleWatchlist}
-                      />
-                    ))}
-                  </ShelfRow>
-
-                  {/* Top 10 Editorial Ranked Shelf */}
-                  <ShelfRow title="أفضل 10 أعمال" subtitle="الأعلى تقييماً وشعبية هذا الأسبوع">
-                    {homeData.topTen.map((item, idx) => (
-                      <MediaCard
-                        key={`top-${item.uid}`}
-                        item={item}
-                        variant="top10"
-                        rank={idx + 1}
-                        inWatchlist={watchlistIds.has(item.uid)}
-                        onSelect={(m) => setSelectedItem(m)}
-                        onQuickPlay={(m) => handleStartPlayback(m)}
-                        onToggleWatchlist={handleToggleWatchlist}
-                      />
-                    ))}
-                  </ShelfRow>
-
-                  {/* Featured Series */}
-                  <ShelfRow
-                    title="مسلسلات مختارة"
-                    actionLabel="عرض الكل"
-                    onAction={() => handleNavigate('series')}
-                  >
-                    {homeData.featuredSeries.map((item) => (
-                      <MediaCard
-                        key={`fs-${item.uid}`}
-                        item={item}
-                        variant="poster"
-                        className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
-                        inWatchlist={watchlistIds.has(item.uid)}
-                        onSelect={(m) => setSelectedItem(m)}
-                        onQuickPlay={(m) => handleStartPlayback(m)}
-                        onToggleWatchlist={handleToggleWatchlist}
-                      />
-                    ))}
-                  </ShelfRow>
-
-                  {/* Latest Movies */}
-                  <ShelfRow
-                    title="أحدث الأفلام"
-                    actionLabel="عرض الكل"
-                    onAction={() => handleNavigate('movies')}
-                  >
-                    {homeData.latestMovies.map((item) => (
-                      <MediaCard
-                        key={`lm-${item.uid}`}
-                        item={item}
-                        variant="poster"
-                        className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
-                        inWatchlist={watchlistIds.has(item.uid)}
-                        onSelect={(m) => setSelectedItem(m)}
-                        onQuickPlay={(m) => handleStartPlayback(m)}
-                        onToggleWatchlist={handleToggleWatchlist}
-                      />
-                    ))}
-                  </ShelfRow>
-
-                  {/* Mid-page Editorial Spotlight */}
-                  {homeData.spotlightItem && (
-                    <SpotlightBanner
-                      item={homeData.spotlightItem}
-                      inWatchlist={watchlistIds.has(homeData.spotlightItem.uid)}
-                      onPlay={(m) => handleStartPlayback(m)}
-                      onSelect={(m) => setSelectedItem(m)}
-                      onToggleWatchlist={handleToggleWatchlist}
-                    />
-                  )}
-
-                  {/* Anime Spotlight */}
-                  {homeData.animeSpotlight.length > 0 && (
                     <ShelfRow
-                      title="عالم الأنمي"
-                      subtitle="أقوى إصدارات الأنمي الجارية والمكتملة"
-                      actionLabel="عرض الكل"
-                      onAction={() => handleNavigate('anime')}
+                      title={strings.home.trendingNow}
+                      subtitle={strings.home.trendingSubtitle}
+                      lang={lang}
                     >
-                      {homeData.animeSpotlight.map((item) => (
+                      {homeData.trendingNow.map((item) => (
                         <MediaCard
-                          key={`an-${item.uid}`}
+                          key={`tr-${item.uid}`}
                           item={item}
-                          variant="poster"
-                          className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
+                          variant="landscape"
+                          lang={lang}
+                          showRatings={settings.showRatings}
                           inWatchlist={watchlistIds.has(item.uid)}
-                          onSelect={(m) => setSelectedItem(m)}
+                          onSelect={openDetail}
                           onQuickPlay={(m) => handleStartPlayback(m)}
                           onToggleWatchlist={handleToggleWatchlist}
                         />
                       ))}
                     </ShelfRow>
-                  )}
 
-                  {/* Clean Architectural Genre Discovery */}
-                  <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
-                    <h2 className="text-[19px] sm:text-[22px] font-semibold tracking-tight text-[#f5f5f7] mb-4">
-                      تصفّح حسب التصنيف
-                    </h2>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-                      {HOME_GENRES.map((g, idx) => (
-                        <button
-                          key={g.label}
-                          type="button"
-                          onClick={() => handlePickGenre(g.label, g.target)}
-                          className="group p-4 sm:p-5 rounded-2xl bg-[#121216] hover:bg-[#19191f] border border-white/[0.07] hover:border-white/[0.16] text-right transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
-                        >
-                          <span className="block text-[11.5px] font-mono text-[#6e6e73] group-hover:text-[#0a84ff] transition-colors tabular-nums mb-1.5">
-                            {String(idx + 1).padStart(2, '0')}
-                          </span>
-                          <p className="text-[16px] font-semibold text-[#f5f5f7] group-hover:text-white">
-                            {g.label}
-                          </p>
-                          <p className="mt-1 text-[12.5px] text-[#86868b] line-clamp-1">
-                            {g.subtitle}
-                          </p>
-                        </button>
+                    <ShelfRow
+                      title={strings.home.topTen}
+                      subtitle={strings.home.topTenSubtitle}
+                      lang={lang}
+                    >
+                      {homeData.topTen.map((item, idx) => (
+                        <MediaCard
+                          key={`top-${item.uid}`}
+                          item={item}
+                          variant="top10"
+                          rank={idx + 1}
+                          lang={lang}
+                          showRatings={settings.showRatings}
+                          inWatchlist={watchlistIds.has(item.uid)}
+                          onSelect={openDetail}
+                          onQuickPlay={(m) => handleStartPlayback(m)}
+                          onToggleWatchlist={handleToggleWatchlist}
+                        />
                       ))}
-                    </div>
-                  </section>
+                    </ShelfRow>
 
-                  {/* Top Rated Series */}
-                  <ShelfRow
-                    title="أعلى المسلسلات تقييماً"
-                    actionLabel="عرض الكل"
-                    onAction={() => handleNavigate('series')}
-                  >
-                    {homeData.topRatedSeries.map((item) => (
-                      <MediaCard
-                        key={`trs-${item.uid}`}
-                        item={item}
-                        variant="poster"
-                        className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
-                        inWatchlist={watchlistIds.has(item.uid)}
-                        onSelect={(m) => setSelectedItem(m)}
-                        onQuickPlay={(m) => handleStartPlayback(m)}
+                    <ShelfRow
+                      title={strings.home.latestSeries}
+                      subtitle={strings.home.latestSeriesSubtitle}
+                      actionLabel={strings.home.viewAll}
+                      onAction={() => handleNavigate('series')}
+                      lang={lang}
+                    >
+                      {homeData.featuredSeries.map((item) => (
+                        <MediaCard
+                          key={`fs-${item.uid}`}
+                          item={item}
+                          variant="poster"
+                          lang={lang}
+                          showRatings={settings.showRatings}
+                          className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
+                          inWatchlist={watchlistIds.has(item.uid)}
+                          onSelect={openDetail}
+                          onQuickPlay={(m) => handleStartPlayback(m)}
+                          onToggleWatchlist={handleToggleWatchlist}
+                        />
+                      ))}
+                    </ShelfRow>
+
+                    <ShelfRow
+                      title={strings.home.latestMovies}
+                      subtitle={strings.home.latestMoviesSubtitle}
+                      actionLabel={strings.home.viewAll}
+                      onAction={() => handleNavigate('movies')}
+                      lang={lang}
+                    >
+                      {homeData.latestMovies.map((item) => (
+                        <MediaCard
+                          key={`lm-${item.uid}`}
+                          item={item}
+                          variant="poster"
+                          lang={lang}
+                          showRatings={settings.showRatings}
+                          className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
+                          inWatchlist={watchlistIds.has(item.uid)}
+                          onSelect={openDetail}
+                          onQuickPlay={(m) => handleStartPlayback(m)}
+                          onToggleWatchlist={handleToggleWatchlist}
+                        />
+                      ))}
+                    </ShelfRow>
+
+                    {homeData.spotlightItem && (
+                      <SpotlightBanner
+                        item={homeData.spotlightItem}
+                        inWatchlist={watchlistIds.has(homeData.spotlightItem.uid)}
+                        lang={lang}
+                        showRatings={settings.showRatings}
+                        onPlay={(m) => handleStartPlayback(m)}
+                        onSelect={openDetail}
+                        onDownload={(m) => handleOpenDownload(m)}
                         onToggleWatchlist={handleToggleWatchlist}
                       />
-                    ))}
-                  </ShelfRow>
+                    )}
 
-                  {/* Acclaimed Movies */}
-                  <ShelfRow
-                    title="أفلام لا تُفوّت"
-                    actionLabel="عرض الكل"
-                    onAction={() => handleNavigate('movies')}
-                  >
-                    {homeData.acclaimedMovies.map((item) => (
-                      <MediaCard
-                        key={`am-${item.uid}`}
-                        item={item}
-                        variant="poster"
-                        className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
-                        inWatchlist={watchlistIds.has(item.uid)}
-                        onSelect={(m) => setSelectedItem(m)}
-                        onQuickPlay={(m) => handleStartPlayback(m)}
-                        onToggleWatchlist={handleToggleWatchlist}
-                      />
-                    ))}
-                  </ShelfRow>
-                </>
-              )}
-            </div>
-          </>
-        )}
+                    {homeData.animeSpotlight.length > 0 && (
+                      <ShelfRow
+                        title={strings.home.animeSpotlight}
+                        subtitle={strings.home.animeSubtitle}
+                        actionLabel={strings.home.viewAll}
+                        onAction={() => handleNavigate('anime')}
+                        lang={lang}
+                      >
+                        {homeData.animeSpotlight.map((item) => (
+                          <MediaCard
+                            key={`an-${item.uid}`}
+                            item={item}
+                            variant="poster"
+                            lang={lang}
+                            showRatings={settings.showRatings}
+                            className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
+                            inWatchlist={watchlistIds.has(item.uid)}
+                            onSelect={openDetail}
+                            onQuickPlay={(m) => handleStartPlayback(m)}
+                            onToggleWatchlist={handleToggleWatchlist}
+                          />
+                        ))}
+                      </ShelfRow>
+                    )}
 
-        {section === 'series' && (
-          <BrowseView
-            title="المسلسلات"
-            subtitle="مكتبة متجددة من أشهر المسلسلات العالمية بجميع مواسمها وحلقاتها."
-            items={seriesCatalog}
-            todaySchedule={seriesSchedule}
-            loading={seriesLoading}
-            loadingMore={seriesLoadingMore}
-            canLoadMore={seriesCatalog.length > 0 && seriesPage < 12}
-            onLoadMore={handleLoadMoreSeries}
-            initialGenre={browseGenre}
-            watchlistIds={watchlistIds}
-            onSelect={(m) => setSelectedItem(m)}
-            onQuickPlay={(m) => handleStartPlayback(m)}
-            onToggleWatchlist={handleToggleWatchlist}
-          />
-        )}
+                    <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
+                      <h2 className="text-[19px] sm:text-[22px] font-semibold tracking-tight text-[#f5f5f7] mb-4">
+                        {strings.home.browseGenres}
+                      </h2>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+                        {HOME_GENRES.map((g, idx) => {
+                          const title = lang === 'en' ? g.en : g.ar;
+                          const sub = lang === 'en' ? g.subEn : g.subAr;
+                          return (
+                            <button
+                              key={g.en}
+                              type="button"
+                              onClick={() => handlePickGenre(title, g.target)}
+                              className="group p-4 sm:p-5 rounded-2xl bg-[#121216] hover:bg-[#19191f] border border-white/[0.07] hover:border-white/[0.16] text-start transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
+                            >
+                              <span className="block text-[11.5px] font-mono text-[#6e6e73] group-hover:text-[#0a84ff] transition-colors tabular-nums mb-1.5">
+                                {String(idx + 1).padStart(2, '0')}
+                              </span>
+                              <p className="text-[16px] font-semibold text-[#f5f5f7] group-hover:text-white">
+                                {title}
+                              </p>
+                              <p className="mt-1 text-[12.5px] text-[#86868b] line-clamp-1">{sub}</p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </section>
 
-        {section === 'movies' && (
-          <BrowseView
-            title="الأفلام"
-            subtitle="أحدث الإصدارات السينمائية وأعظم الأفلام العالمية للمشاهدة المباشرة بدون إعلانات."
-            items={moviesCatalog}
-            loading={moviesLoading}
-            initialGenre={browseGenre}
-            watchlistIds={watchlistIds}
-            onSelect={(m) => setSelectedItem(m)}
-            onQuickPlay={(m) => handleStartPlayback(m)}
-            onToggleWatchlist={handleToggleWatchlist}
-          />
-        )}
+                    <ShelfRow
+                      title={strings.home.topRatedSeries}
+                      actionLabel={strings.home.viewAll}
+                      onAction={() => handleNavigate('series')}
+                      lang={lang}
+                    >
+                      {homeData.topRatedSeries.map((item) => (
+                        <MediaCard
+                          key={`trs-${item.uid}`}
+                          item={item}
+                          variant="poster"
+                          lang={lang}
+                          showRatings={settings.showRatings}
+                          className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
+                          inWatchlist={watchlistIds.has(item.uid)}
+                          onSelect={openDetail}
+                          onQuickPlay={(m) => handleStartPlayback(m)}
+                          onToggleWatchlist={handleToggleWatchlist}
+                        />
+                      ))}
+                    </ShelfRow>
 
-        {section === 'anime' && (
-          <BrowseView
-            title="الأنمي"
-            subtitle="مسلسلات وأفلام الأنمي الأكثر شعبية وتقييماً بجودة فائقة."
-            items={animeCatalog}
-            loading={animeLoading}
-            initialGenre={browseGenre}
-            watchlistIds={watchlistIds}
-            onSelect={(m) => setSelectedItem(m)}
-            onQuickPlay={(m) => handleStartPlayback(m)}
-            onToggleWatchlist={handleToggleWatchlist}
-          />
-        )}
+                    <ShelfRow
+                      title={strings.home.acclaimedMovies}
+                      actionLabel={strings.home.viewAll}
+                      onAction={() => handleNavigate('movies')}
+                      lang={lang}
+                    >
+                      {homeData.acclaimedMovies.map((item) => (
+                        <MediaCard
+                          key={`am-${item.uid}`}
+                          item={item}
+                          variant="poster"
+                          lang={lang}
+                          showRatings={settings.showRatings}
+                          className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
+                          inWatchlist={watchlistIds.has(item.uid)}
+                          onSelect={openDetail}
+                          onQuickPlay={(m) => handleStartPlayback(m)}
+                          onToggleWatchlist={handleToggleWatchlist}
+                        />
+                      ))}
+                    </ShelfRow>
+                  </>
+                )}
+              </div>
+            </>
+          )}
 
-        {section === 'watchlist' && (
-          <WatchlistView
-            watchlist={watchlist}
-            continueWatching={continueWatching}
-            onSelect={(m) => setSelectedItem(m)}
-            onQuickPlay={(m) => handleStartPlayback(m)}
-            onResume={handleResumeEntry}
-            onRemoveContinue={handleRemoveContinue}
-            onClearContinue={handleClearContinue}
-            onToggleWatchlist={handleToggleWatchlist}
-            onExplore={() => handleNavigate('home')}
-          />
-        )}
-      </main>
+          {section === 'series' && (
+            <BrowseView
+              title={strings.browse.seriesTitle}
+              subtitle={strings.browse.seriesSubtitle}
+              items={seriesCatalog}
+              todaySchedule={seriesSchedule}
+              loading={seriesLoading}
+              loadingMore={seriesLoadingMore}
+              canLoadMore={seriesCatalog.length > 0 && seriesPage < 12}
+              onLoadMore={handleLoadMoreSeries}
+              initialGenre={browseGenre}
+              lang={lang}
+              cardDensity={settings.cardDensity}
+              showRatings={settings.showRatings}
+              watchlistIds={watchlistIds}
+              onSelect={openDetail}
+              onQuickPlay={(m) => handleStartPlayback(m)}
+              onToggleWatchlist={handleToggleWatchlist}
+            />
+          )}
 
-      {/* Quiet, refined Apple-style Footer */}
-      <footer className="border-t border-white/[0.08] bg-[#08080a]">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-          <div>
-            <p className="text-[17px] font-bold tracking-tight text-[#f5f5f7]">
-              سينما<span className="text-[#0a84ff]">+</span>
-            </p>
-            <p className="mt-1 text-[12.5px] text-[#6e6e73]">
-              مشاهدة سينمائية هادئة بدون إعلانات · © {new Date().getFullYear()}
-            </p>
-          </div>
+          {section === 'movies' && (
+            <BrowseView
+              title={strings.browse.moviesTitle}
+              subtitle={strings.browse.moviesSubtitle}
+              items={moviesCatalog}
+              loading={moviesLoading}
+              initialGenre={browseGenre}
+              lang={lang}
+              cardDensity={settings.cardDensity}
+              showRatings={settings.showRatings}
+              watchlistIds={watchlistIds}
+              onSelect={openDetail}
+              onQuickPlay={(m) => handleStartPlayback(m)}
+              onToggleWatchlist={handleToggleWatchlist}
+            />
+          )}
 
-          <nav aria-label="روابط التذييل" className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-[#86868b]">
-            <button
-              type="button"
-              onClick={() => handleNavigate('home')}
-              className="hover:text-[#f5f5f7] transition-colors cursor-pointer"
-            >
-              الرئيسية
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate('series')}
-              className="hover:text-[#f5f5f7] transition-colors cursor-pointer"
-            >
-              المسلسلات
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate('movies')}
-              className="hover:text-[#f5f5f7] transition-colors cursor-pointer"
-            >
-              الأفلام
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate('anime')}
-              className="hover:text-[#f5f5f7] transition-colors cursor-pointer"
-            >
-              الأنمي
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNavigate('watchlist')}
-              className="hover:text-[#f5f5f7] transition-colors cursor-pointer"
-            >
-              قائمتي
-            </button>
-            <button
-              type="button"
-              onClick={() => setSearchOpen(true)}
-              className="hover:text-[#f5f5f7] transition-colors cursor-pointer"
-            >
-              بحث
-            </button>
-          </nav>
-        </div>
-      </footer>
+          {section === 'anime' && (
+            <BrowseView
+              title={strings.browse.animeTitle}
+              subtitle={strings.browse.animeSubtitle}
+              items={animeCatalog}
+              loading={animeLoading}
+              initialGenre={browseGenre}
+              lang={lang}
+              cardDensity={settings.cardDensity}
+              showRatings={settings.showRatings}
+              watchlistIds={watchlistIds}
+              onSelect={openDetail}
+              onQuickPlay={(m) => handleStartPlayback(m)}
+              onToggleWatchlist={handleToggleWatchlist}
+            />
+          )}
 
-      {/* Spotlight Search Overlay */}
-      <SearchOverlay
-        open={searchOpen}
-        onClose={() => setSearchOpen(false)}
-        watchlistIds={watchlistIds}
-        onSelect={(m) => setSelectedItem(m)}
-        onQuickPlay={(m) => handleStartPlayback(m)}
-        onToggleWatchlist={handleToggleWatchlist}
-        onPickGenre={(genre) => handlePickGenre(genre, 'movies')}
-      />
+          {section === 'watchlist' && (
+            <WatchlistView
+              watchlist={watchlist}
+              continueWatching={continueWatching}
+              lang={lang}
+              cardDensity={settings.cardDensity}
+              showRatings={settings.showRatings}
+              onSelect={openDetail}
+              onQuickPlay={(m) => handleStartPlayback(m)}
+              onResume={handleResumeEntry}
+              onRemoveContinue={handleRemoveContinue}
+              onClearContinue={handleClearContinue}
+              onToggleWatchlist={handleToggleWatchlist}
+              onExplore={() => handleNavigate('home')}
+            />
+          )}
 
-      {/* Full-bleed Detail Sheet */}
-      {selectedItem && (
-        <DetailView
-          item={selectedItem}
-          catalogPool={combinedPool}
-          inWatchlist={watchlistIds.has(selectedItem.uid)}
-          watchlistIds={watchlistIds}
-          continueEntry={activeContinueEntry}
-          watchedEpisodeKeys={watchedEpisodes[selectedItem.uid] ?? []}
-          onClose={() => setSelectedItem(null)}
-          onPlay={handleStartPlayback}
-          onSelectRelated={(m) => setSelectedItem(m)}
-          onToggleWatchlist={handleToggleWatchlist}
-          onNotify={notify}
-        />
-      )}
+          {section === 'downloads' && (
+            <DownloadsView
+              downloads={downloads}
+              lang={lang}
+              onSelectMedia={openDetail}
+              onOpenDownloadForEntry={(entry) =>
+                handleOpenDownload(entry.item, {
+                  mode: entry.kind === 'season-pack' ? 'season' : 'episode',
+                  season: entry.season ?? 1,
+                  episode: entry.episode ?? 1,
+                })
+              }
+              onRemoveEntry={handleRemoveDownload}
+              onClearAll={handleClearDownloads}
+              onExplore={() => handleNavigate('home')}
+            />
+          )}
 
-      {/* Fullscreen Cinema Player */}
-      {playback && (
-        <CinemaPlayer
-          playback={playback}
-          watchedEpisodeKeys={watchedEpisodes[playback.item.uid] ?? []}
-          onClose={() => setPlayback(null)}
-          onChangeEpisode={handleChangeEpisodeInPlayer}
-          onNotify={notify}
-        />
-      )}
+          {section === 'settings' && (
+            <SettingsView
+              settings={settings}
+              onUpdateSettings={handleUpdateSettings}
+              onClearHistory={handleClearContinue}
+              onClearDownloads={handleClearDownloads}
+              onExportBackup={handleExportBackup}
+              onNotify={notify}
+            />
+          )}
+        </main>
 
-      {/* Quiet floating feedback toast */}
-      {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[90] px-5 py-2.5 rounded-full apple-glass-soft border border-white/[0.12] text-[13.5px] font-medium text-[#f5f5f7] pointer-events-none whitespace-nowrap"
+        <footer
+          className={`border-t border-white/[0.08] bg-[#08080a] ${
+            settings.mobileBarEnabled ? 'pb-16 md:pb-0' : ''
+          }`}
         >
-          {toast}
-        </div>
-      )}
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 py-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
+            <div>
+              <p className="text-[17px] font-bold tracking-tight text-[#f5f5f7]">
+                {strings.brandName}
+                <span className="text-[#0a84ff]">+</span>
+              </p>
+              <p className="mt-1 text-[12.5px] text-[#6e6e73]">
+                {strings.footer.tagline} · © {new Date().getFullYear()}
+              </p>
+            </div>
+
+            <nav
+              aria-label={lang === 'en' ? 'Footer Links' : 'روابط التذييل'}
+              className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[13px] text-[#86868b]"
+            >
+              {(
+                [
+                  { id: 'home', label: strings.nav.home },
+                  { id: 'series', label: strings.nav.series },
+                  { id: 'movies', label: strings.nav.movies },
+                  { id: 'anime', label: strings.nav.anime },
+                  { id: 'watchlist', label: strings.nav.watchlist },
+                  { id: 'downloads', label: strings.nav.downloads },
+                  { id: 'settings', label: strings.nav.settings },
+                ] as const
+              ).map((nav) => (
+                <button
+                  key={nav.id}
+                  type="button"
+                  onClick={() => handleNavigate(nav.id)}
+                  className="hover:text-[#f5f5f7] transition-colors cursor-pointer"
+                >
+                  {nav.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                className="hover:text-[#f5f5f7] transition-colors cursor-pointer"
+              >
+                {strings.nav.search}
+              </button>
+            </nav>
+          </div>
+        </footer>
+
+        {/* Customizable Mobile Bottom Dock */}
+        {settings.mobileBarEnabled && !selectedItem && !playback && !searchOpen && !downloadReq && (
+          <MobileBottomBar
+            items={settings.mobileBarItems}
+            styleMode={settings.mobileBarStyle}
+            activeSection={section}
+            lang={lang}
+            onNavigate={handleNavigate}
+            onOpenSearch={() => setSearchOpen(true)}
+          />
+        )}
+
+        {/* Mobile PWA Install Notification & Offline Banner */}
+        {!playback && (
+          <PWABanner
+            lang={lang}
+            bottomOffsetClass={settings.mobileBarEnabled ? 'bottom-20' : 'bottom-4'}
+          />
+        )}
+
+        {/* Spotlight Search Overlay */}
+        <SearchOverlay
+          open={searchOpen}
+          lang={lang}
+          showRatings={settings.showRatings}
+          onClose={() => setSearchOpen(false)}
+          watchlistIds={watchlistIds}
+          onSelect={openDetail}
+          onQuickPlay={(m) => handleStartPlayback(m)}
+          onToggleWatchlist={handleToggleWatchlist}
+          onPickGenre={(genre) => handlePickGenre(genre, 'movies')}
+        />
+
+        {/* Full-bleed Detail Sheet */}
+        {selectedItem && (
+          <DetailView
+            item={selectedItem}
+            catalogPool={combinedPool}
+            inWatchlist={watchlistIds.has(selectedItem.uid)}
+            watchlistIds={watchlistIds}
+            continueEntry={activeContinueEntry}
+            watchedEpisodeKeys={watchedEpisodes[selectedItem.uid] ?? []}
+            lang={lang}
+            showRatings={settings.showRatings}
+            onClose={closeDetail}
+            onPlay={handleStartPlayback}
+            onDownload={handleOpenDownload}
+            onSelectRelated={openDetail}
+            onToggleWatchlist={handleToggleWatchlist}
+            onNotify={notify}
+          />
+        )}
+
+        {/* Fullscreen Cinema Player */}
+        {playback && (
+          <CinemaPlayer
+            playback={playback}
+            watchedEpisodeKeys={watchedEpisodes[playback.item.uid] ?? []}
+            lang={lang}
+            preferredSourceIndex={settings.preferredSourceIndex}
+            autoPlayNext={settings.autoPlayNext}
+            onClose={() => setPlayback(null)}
+            onChangeEpisode={handleChangeEpisodeInPlayer}
+            onDownloadCurrent={(m, s, e, seasons) =>
+              handleOpenDownload(m, { mode: 'episode', season: s, episode: e, seasons })
+            }
+            onNotify={notify}
+          />
+        )}
+
+        {/* Download Quality & Full-Season Modal Sheet */}
+        {downloadReq && (
+          <DownloadSheet
+            open={Boolean(downloadReq)}
+            item={downloadReq.item}
+            seasons={downloadReq.seasons}
+            initialMode={downloadReq.mode}
+            initialSeason={downloadReq.season}
+            initialEpisode={downloadReq.episode}
+            defaultQuality={settings.preferredQuality}
+            lang={lang}
+            onClose={() => setDownloadReq(null)}
+            onRecordDownloads={handleRecordDownloads}
+            onNotify={notify}
+          />
+        )}
+
+        {/* Quiet floating feedback toast */}
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-[95] px-5 py-2.5 rounded-full apple-glass-soft border border-white/[0.12] text-[13.5px] font-medium text-[#f5f5f7] pointer-events-none whitespace-nowrap"
+          >
+            {toast}
+          </div>
+        )}
       </div>
     </MotionConfig>
   );

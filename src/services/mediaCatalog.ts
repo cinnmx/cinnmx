@@ -379,6 +379,8 @@ export async function fetchTVMazePage(page = 0): Promise<MediaItem[]> {
   return items;
 }
 
+let latestTVMazeCache: MediaItem[] | null = null;
+
 export async function fetchTVMazeTodaySchedule(): Promise<MediaItem[]> {
   if (scheduleTodayCache) return scheduleTodayCache;
   try {
@@ -395,6 +397,52 @@ export async function fetchTVMazeTodaySchedule(): Promise<MediaItem[]> {
     items.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
     scheduleTodayCache = items.slice(0, 20);
     return scheduleTodayCache;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchLatestTVMazeShows(): Promise<MediaItem[]> {
+  if (latestTVMazeCache) return latestTVMazeCache;
+  try {
+    const [webRes, tvRes] = await Promise.allSettled([
+      fetchJson<Array<{ _embedded?: { show?: TVMazeShow }; show?: TVMazeShow }>>(
+        `${TVMAZE_BASE}/schedule/web`
+      ),
+      fetchJson<Array<{ show?: TVMazeShow }>>(`${TVMAZE_BASE}/schedule`),
+    ]);
+
+    type ScheduleEntry = { _embedded?: { show?: TVMazeShow }; show?: TVMazeShow };
+    const rawEntries: ScheduleEntry[] = [
+      ...(webRes.status === 'fulfilled' ? webRes.value : []),
+      ...(tvRes.status === 'fulfilled' ? tvRes.value : []),
+    ];
+
+    const seen = new Set<number>();
+    const items: MediaItem[] = [];
+    for (const entry of rawEntries) {
+      const show = entry._embedded?.show || entry.show;
+      if (!show || seen.has(show.id)) continue;
+      if (!show.image?.medium && !show.image?.original) continue;
+      if (show.language && show.language !== 'English' && show.language !== 'Japanese' && show.language !== 'Korean' && show.language !== 'Spanish' && show.language !== 'Arabic') {
+        continue;
+      }
+      seen.add(show.id);
+      items.push(mapTVMazeShow(show));
+    }
+
+    items.sort((a, b) => {
+      const ya = parseInt(a.year || '0', 10);
+      const yb = parseInt(b.year || '0', 10);
+      const recentBoostA = ya >= 2023 ? 35 : ya >= 2020 ? 15 : 0;
+      const recentBoostB = yb >= 2023 ? 35 : yb >= 2020 ? 15 : 0;
+      const scoreA = (a.popularity ?? 0) + recentBoostA + (a.rating ?? 0) * 2;
+      const scoreB = (b.popularity ?? 0) + recentBoostB + (b.rating ?? 0) * 2;
+      return scoreB - scoreA;
+    });
+
+    latestTVMazeCache = items.slice(0, 48);
+    return latestTVMazeCache;
   } catch {
     return [];
   }
@@ -488,50 +536,74 @@ export interface HomeCatalogData {
   allPool: MediaItem[];
 }
 
+function recencyWeight(item: MediaItem): number {
+  const y = parseInt(item.year || '0', 10);
+  const yearScore = y >= 2025 ? 40 : y === 2024 ? 32 : y === 2023 ? 22 : y >= 2020 ? 10 : 0;
+  return yearScore + (item.rating ?? 6.5) * 3 + Math.min(20, (item.popularity ?? 0) * 0.15);
+}
+
 export async function loadHomeCatalog(): Promise<HomeCatalogData> {
-  const [tvPage0, tvPage1, topMovies, topSeries, animeTrending] = await Promise.allSettled([
+  const [latestTv, tvPage0, topMovies, topSeries, animeTrending] = await Promise.allSettled([
+    fetchLatestTVMazeShows(),
     fetchTVMazePage(0),
-    fetchTVMazePage(1),
     fetchTopMovies(),
     fetchTrendingSeries(),
-    fetchAnimeCatalog('TRENDING_DESC', 20),
+    fetchAnimeCatalog('TRENDING_DESC', 24),
   ]);
 
-  const tvItems = [
-    ...(tvPage0.status === 'fulfilled' ? tvPage0.value : []),
-    ...(tvPage1.status === 'fulfilled' ? tvPage1.value : []),
-  ];
-  const movies = topMovies.status === 'fulfilled' && topMovies.value.length > 0
-    ? topMovies.value
-    : CURATED_FALLBACK_MOVIES;
-  const hotSeries = topSeries.status === 'fulfilled' ? topSeries.value : [];
+  const liveRecentSeries = latestTv.status === 'fulfilled' ? latestTv.value : [];
+  const tvItems = tvPage0.status === 'fulfilled' ? tvPage0.value : [];
+  const moviesRaw =
+    topMovies.status === 'fulfilled' && topMovies.value.length > 0
+      ? topMovies.value
+      : CURATED_FALLBACK_MOVIES;
+  const hotSeriesRaw = topSeries.status === 'fulfilled' ? topSeries.value : [];
   const anime = animeTrending.status === 'fulfilled' ? animeTrending.value : [];
 
-  // Combine flagship prestige series & movies for Hero carousel (prioritize items with backdrops & logos & high rating)
-  const heroSeries = hotSeries
-    .filter((s) => s.imdbId && (s.rating ?? 0) >= 7.5 && s.overview.length > 60)
-    .slice(0, 3);
+  // Prioritize newest 2023–2026 flagship movies & series first
+  const movies = dedupeByImdbOrTitle([...CURATED_FALLBACK_MOVIES.slice(0, 3), ...moviesRaw]).sort(
+    (a, b) => {
+      const ya = parseInt(a.year || '0', 10);
+      const yb = parseInt(b.year || '0', 10);
+      const aModern = ya >= 2023 ? 1 : 0;
+      const bModern = yb >= 2023 ? 1 : 0;
+      if (aModern !== bModern) return bModern - aModern;
+      return recencyWeight(b) - recencyWeight(a);
+    }
+  );
+
+  const combinedSeries = dedupeByImdbOrTitle([
+    ...CURATED_LATEST_SERIES,
+    ...hotSeriesRaw,
+    ...liveRecentSeries,
+  ]);
+
+  // Hero carousel: modern flagship 2023-2026 series & movies with backdrops & high ratings
+  const heroSeries = combinedSeries
+    .filter((s) => s.imdbId && (s.rating ?? 0) >= 7.6 && s.overview.length > 40)
+    .sort((a, b) => recencyWeight(b) - recencyWeight(a))
+    .slice(0, 4);
   const heroMovies = movies
-    .filter((m) => m.imdbId && (m.rating ?? 0) >= 7.0 && m.overview.length > 60)
+    .filter((m) => m.imdbId && (m.rating ?? 0) >= 7.2 && m.overview.length > 40)
     .slice(0, 3);
 
   const heroInterleaved: MediaItem[] = [];
   for (let i = 0; i < 3; i++) {
-    if (heroMovies[i]) heroInterleaved.push(heroMovies[i]);
     if (heroSeries[i]) heroInterleaved.push(heroSeries[i]);
+    if (heroMovies[i]) heroInterleaved.push(heroMovies[i]);
   }
   const heroItems =
     heroInterleaved.length >= 3
       ? heroInterleaved
-      : [...CURATED_FALLBACK_MOVIES.slice(0, 3), ...tvItems.slice(0, 3)];
+      : [...CURATED_LATEST_SERIES.slice(0, 3), ...CURATED_FALLBACK_MOVIES.slice(0, 3)];
 
-  // Trending Now: sleek 16:9 mix of current hot series & movies
+  // Trending Now: sleek 16:9 mix of newest series & movies
   const trendingNow: MediaItem[] = [];
   const seenTrend = new Set<string>();
-  const maxLen = Math.max(hotSeries.length, movies.length);
+  const maxLen = Math.max(combinedSeries.length, movies.length);
   for (let i = 0; i < maxLen && trendingNow.length < 18; i++) {
-    const s = hotSeries[i];
-    const m = movies[i + 1];
+    const s = combinedSeries[i];
+    const m = movies[i];
     if (s && s.imdbId && !seenTrend.has(s.uid)) {
       seenTrend.add(s.uid);
       trendingNow.push(s);
@@ -542,43 +614,51 @@ export async function loadHomeCatalog(): Promise<HomeCatalogData> {
     }
   }
 
-  // Top 10: highest combined prestige titles
-  const topTenPool = [...movies.slice(0, 12), ...hotSeries.slice(0, 12)]
-    .filter((x) => (x.rating ?? 0) >= 6.8 && x.poster)
-    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+  // Top 10: highest prestige modern picks
+  const topTenPool = [...CURATED_LATEST_SERIES, ...movies.slice(0, 14), ...hotSeriesRaw.slice(0, 14)]
+    .filter((x) => (x.rating ?? 0) >= 7.2 && x.poster)
+    .sort((a, b) => recencyWeight(b) - recencyWeight(a));
   const topTen = dedupeByImdbOrTitle(topTenPool).slice(0, 10);
 
-  // Featured Series straight from TVmaze sorted by popularity weight & rating
-  const featuredSeries = [...tvItems]
-    .filter((s) => s.kind === 'series' && s.poster && (s.popularity ?? 0) >= 85)
-    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0) || (b.rating ?? 0) - (a.rating ?? 0))
-    .slice(0, 20);
+  // Latest & Featured Series (curated modern hits + live airing 2024-2026 shows)
+  const featuredSeries = dedupeByImdbOrTitle([
+    ...CURATED_LATEST_SERIES,
+    ...liveRecentSeries.filter((s) => s.kind === 'series' && s.poster),
+    ...hotSeriesRaw,
+  ]).slice(0, 22);
 
-  // Top Rated Series straight from TVmaze
-  const topRatedSeries = [...tvItems]
-    .filter((s) => s.kind === 'series' && (s.rating ?? 0) >= 8.2 && s.poster)
+  // Top Rated Series
+  const topRatedSeries = dedupeByImdbOrTitle([
+    ...CURATED_LATEST_SERIES,
+    ...hotSeriesRaw,
+    ...tvItems,
+  ])
+    .filter((s) => s.kind === 'series' && (s.rating ?? 0) >= 8.0 && s.poster)
     .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
     .slice(0, 20);
 
   // Latest & Acclaimed movies
   const latestMovies = movies.slice(0, 20);
-  const acclaimedMovies = [...movies]
-    .filter((m) => (m.rating ?? 0) >= 7.5)
-    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-    .slice(0, 20);
+  const acclaimedMovies = [...moviesRaw, ...CURATED_FALLBACK_MOVIES]
+    .filter((m) => (m.rating ?? 0) >= 7.6)
+    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
+  const uniqueAcclaimed = dedupeByImdbOrTitle(acclaimedMovies).slice(0, 20);
 
-  // Editorial Spotlight (mid-page single full-width banner, distinct from hero[0])
+  // Editorial Spotlight (distinct from top hero slides)
   const heroIds = new Set(heroItems.slice(0, 4).map((h) => h.uid));
   const spotlightItem =
-    hotSeries.find((s) => !heroIds.has(s.uid) && (s.rating ?? 0) >= 8.0 && s.imdbId) ||
+    CURATED_LATEST_SERIES.find((s) => !heroIds.has(s.uid)) ||
+    combinedSeries.find((s) => !heroIds.has(s.uid) && (s.rating ?? 0) >= 8.0 && s.imdbId) ||
     movies.find((m) => !heroIds.has(m.uid) && (m.rating ?? 0) >= 7.8 && m.imdbId) ||
     CURATED_FALLBACK_MOVIES[0];
 
   const allPool = dedupeByImdbOrTitle([
     ...heroItems,
-    ...hotSeries,
+    ...CURATED_LATEST_SERIES,
+    ...liveRecentSeries,
+    ...hotSeriesRaw,
     ...movies,
-    ...tvItems.slice(0, 120),
+    ...tvItems.slice(0, 80),
     ...anime,
   ]);
 
@@ -586,12 +666,12 @@ export async function loadHomeCatalog(): Promise<HomeCatalogData> {
     heroItems,
     trendingNow: trendingNow.length > 0 ? trendingNow : featuredSeries.slice(0, 14),
     topTen: topTen.length > 0 ? topTen : featuredSeries.slice(0, 10),
-    featuredSeries: featuredSeries.length > 0 ? featuredSeries : hotSeries.slice(0, 20),
+    featuredSeries: featuredSeries.length > 0 ? featuredSeries : hotSeriesRaw.slice(0, 20),
     latestMovies,
     spotlightItem,
     animeSpotlight: anime.slice(0, 18),
-    topRatedSeries: topRatedSeries.length > 0 ? topRatedSeries : hotSeries.slice(0, 18),
-    acclaimedMovies: acclaimedMovies.length > 0 ? acclaimedMovies : CURATED_FALLBACK_MOVIES,
+    topRatedSeries: topRatedSeries.length > 0 ? topRatedSeries : hotSeriesRaw.slice(0, 18),
+    acclaimedMovies: uniqueAcclaimed.length > 0 ? uniqueAcclaimed : CURATED_FALLBACK_MOVIES,
     allPool,
   };
 }
@@ -1205,7 +1285,348 @@ export async function resolvePlayableTarget(
   return null;
 }
 
-/* ───────────────────────── Curated Fallback Pool ───────────────────────── */
+/* ───────────────────────── Deep-Link Lookup by UID ───────────────────────── */
+
+export async function fetchMediaByUid(uid: string): Promise<MediaItem | null> {
+  const clean = decodeURIComponent(uid).trim();
+  if (!clean) return null;
+
+  const curatedHit = [...CURATED_LATEST_SERIES, ...CURATED_FALLBACK_MOVIES].find(
+    (item) => item.uid === clean
+  );
+  if (curatedHit) return curatedHit;
+
+  if (clean.startsWith('tv-')) {
+    const id = parseInt(clean.slice(3), 10);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    try {
+      const show = await fetchJson<TVMazeShow>(`${TVMAZE_BASE}/shows/${id}`);
+      return mapTVMazeShow(show);
+    } catch {
+      return null;
+    }
+  }
+
+  if (clean.startsWith('mv-')) {
+    const imdbId = clean.slice(3);
+    if (!imdbId) return null;
+    try {
+      const res = await fetchJson<{ meta?: CinemetaMeta }>(
+        `${CINEMETA_BASE}/meta/movie/${encodeURIComponent(imdbId)}.json`
+      );
+      if (res.meta) return mapCinemetaMovie(res.meta);
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  if (clean.startsWith('sr-')) {
+    const imdbId = clean.slice(3);
+    if (!imdbId) return null;
+    try {
+      const res = await fetchJson<{ meta?: CinemetaMeta }>(
+        `${CINEMETA_BASE}/meta/series/${encodeURIComponent(imdbId)}.json`
+      );
+      if (res.meta) return mapCinemetaSeries(res.meta);
+    } catch {
+      // ignore
+    }
+    try {
+      const show = await fetchJson<TVMazeShow>(
+        `${TVMAZE_BASE}/lookup/shows?imdb=${encodeURIComponent(imdbId)}`
+      );
+      if (show?.id) return mapTVMazeShow(show);
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  if (clean.startsWith('an-')) {
+    const id = parseInt(clean.slice(3), 10);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const query = `
+      query ($id: Int) {
+        Media(id: $id, type: ANIME) {
+          id
+          format
+          status
+          episodes
+          duration
+          seasonYear
+          startDate { year }
+          averageScore
+          popularity
+          genres
+          description(asHtml: false)
+          bannerImage
+          coverImage { extraLarge large color }
+          title { english romaji native }
+          trailer { id site }
+          studios(isMain: true) { nodes { name } }
+        }
+      }
+    `;
+    try {
+      const res = await fetchJson<{ data?: { Media?: AniListMedia } }>(ANILIST_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query, variables: { id } }),
+      });
+      if (res.data?.Media) return mapAniListMedia(res.data.Media);
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+/* ───────────────────────── Curated 2024–2026 Flagship Pools ───────────────────────── */
+
+export const CURATED_LATEST_SERIES: MediaItem[] = [
+  {
+    uid: 'sr-tt11280740',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'Severance',
+    overview:
+      'في شركة غامضة تُجري فصلاً جراحياً بين ذكريات العمل والحياة الشخصية، يكتشف مارك وفريقه حقيقة مرعبة خلف جدران القسم.',
+    poster: 'https://images.metahub.space/poster/medium/tt11280740/img',
+    backdrop: 'https://images.metahub.space/background/large/tt11280740/img',
+    logo: 'https://images.metahub.space/logo/medium/tt11280740/img',
+    year: '2025',
+    rating: 8.7,
+    runtimeMinutes: 50,
+    genres: ['دراما', 'غموض', 'خيال علمي'],
+    imdbId: 'tt11280740',
+    playId: 95396,
+    network: 'Apple TV+',
+    status: 'مستمر',
+    popularity: 99,
+  },
+  {
+    uid: 'sr-tt14688458',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'Silo',
+    overview:
+      'في مستقبل بائس يعيش فيه آخر عشرة آلاف إنسان داخل صومعة ضخمة تحت الأرض، تبدأ مهندسة شابة بكشف أسرار مميتة حول حقيقة العالم الخارجي.',
+    poster: 'https://images.metahub.space/poster/medium/tt14688458/img',
+    backdrop: 'https://images.metahub.space/background/large/tt14688458/img',
+    logo: 'https://images.metahub.space/logo/medium/tt14688458/img',
+    year: '2025',
+    rating: 8.1,
+    runtimeMinutes: 52,
+    genres: ['خيال علمي', 'دراما', 'غموض'],
+    imdbId: 'tt14688458',
+    playId: 125988,
+    network: 'Apple TV+',
+    status: 'مستمر',
+    popularity: 98,
+  },
+  {
+    uid: 'sr-tt15435876',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'The Penguin',
+    overview:
+      'بعد أحداث فيلم باتمان، يسعى أوز كوب للسيطرة على عالم الجريمة السفلي في غوثام وسط صراعات دامية مع العائلات المتنفذة.',
+    poster: 'https://images.metahub.space/poster/medium/tt15435876/img',
+    backdrop: 'https://images.metahub.space/background/large/tt15435876/img',
+    logo: 'https://images.metahub.space/logo/medium/tt15435876/img',
+    year: '2024',
+    rating: 8.6,
+    runtimeMinutes: 58,
+    genres: ['جريمة', 'دراما'],
+    imdbId: 'tt15435876',
+    playId: 194764,
+    network: 'HBO',
+    status: 'مكتمل',
+    popularity: 97,
+  },
+  {
+    uid: 'sr-tt10919420',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'Squid Game',
+    overview:
+      'يعود اللاعب 456 إلى ألعاب البقاء المميتة بعزيمة حديدية لإنهاء المنظمة السرية وكشف القائمين عليها من الداخل.',
+    poster: 'https://images.metahub.space/poster/medium/tt10919420/img',
+    backdrop: 'https://images.metahub.space/background/large/tt10919420/img',
+    logo: 'https://images.metahub.space/logo/medium/tt10919420/img',
+    year: '2025',
+    rating: 8.0,
+    runtimeMinutes: 55,
+    genres: ['إثارة', 'أكشن', 'غموض'],
+    imdbId: 'tt10919420',
+    playId: 93405,
+    network: 'Netflix',
+    status: 'مستمر',
+    popularity: 98,
+  },
+  {
+    uid: 'sr-tt3581920',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'The Last of Us',
+    overview:
+      'بعد عشرين عاماً من انهيار الحضارة الحديثة، يخوض جويل وإيلي رحلة محفوفة بالمخاطر عبر عالم مدمر بحثاً عن النجاة والأمل.',
+    poster: 'https://images.metahub.space/poster/medium/tt3581920/img',
+    backdrop: 'https://images.metahub.space/background/large/tt3581920/img',
+    logo: 'https://images.metahub.space/logo/medium/tt3581920/img',
+    year: '2025',
+    rating: 8.7,
+    runtimeMinutes: 58,
+    genres: ['دراما', 'أكشن', 'مغامرة'],
+    imdbId: 'tt3581920',
+    playId: 100088,
+    network: 'HBO',
+    status: 'مستمر',
+    popularity: 97,
+  },
+  {
+    uid: 'sr-tt2788316',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'Shōgun',
+    overview:
+      'في اليابان الإقطاعية عام 1600، تتقاطع مصائر اللورد يوشي توراناغا وملاح أوروبي غامض وسط مؤامرات سياسية وعسكرية طاحنة.',
+    poster: 'https://images.metahub.space/poster/medium/tt2788316/img',
+    backdrop: 'https://images.metahub.space/background/large/tt2788316/img',
+    logo: 'https://images.metahub.space/logo/medium/tt2788316/img',
+    year: '2024',
+    rating: 8.6,
+    runtimeMinutes: 60,
+    genres: ['دراما', 'تاريخي', 'حربي'],
+    imdbId: 'tt2788316',
+    playId: 126308,
+    network: 'FX',
+    status: 'مستمر',
+    popularity: 96,
+  },
+  {
+    uid: 'sr-tt12637874',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'Fallout',
+    overview:
+      'بعد مئتي عام من نهاية العالم، تخرج لوسي من ملجأها الآمن تحت الأرض لتواجه واقعاً قاسياً وساخراً في أراضي لوس أنجلوس القاحلة.',
+    poster: 'https://images.metahub.space/poster/medium/tt12637874/img',
+    backdrop: 'https://images.metahub.space/background/large/tt12637874/img',
+    logo: 'https://images.metahub.space/logo/medium/tt12637874/img',
+    year: '2024',
+    rating: 8.4,
+    runtimeMinutes: 60,
+    genres: ['خيال علمي', 'أكشن', 'مغامرة'],
+    imdbId: 'tt12637874',
+    playId: 106379,
+    network: 'Prime Video',
+    status: 'مستمر',
+    popularity: 96,
+  },
+  {
+    uid: 'sr-tt11126994',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'Arcane',
+    overview:
+      'وسط صراع طبقي وتقني محتدم بين مدينتي بيلتوفر وزاون، تقف الشقيقتان فاي وجينكس على طرفي نقيض في معركة تغير مصيرهما.',
+    poster: 'https://images.metahub.space/poster/medium/tt11126994/img',
+    backdrop: 'https://images.metahub.space/background/large/tt11126994/img',
+    logo: 'https://images.metahub.space/logo/medium/tt11126994/img',
+    year: '2024',
+    rating: 9.0,
+    runtimeMinutes: 42,
+    genres: ['رسوم متحركة', 'أكشن', 'فانتازيا'],
+    imdbId: 'tt11126994',
+    playId: 94605,
+    network: 'Netflix',
+    status: 'مكتمل',
+    popularity: 96,
+  },
+  {
+    uid: 'sr-tt9813792',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'From',
+    overview:
+      'مدينة غامضة في قلب أمريكا تحبس كل من يدخلها، ومع حلول الظلام تخرج مخلوقات مرعبة تجبر السكان على القتال للبقاء.',
+    poster: 'https://images.metahub.space/poster/medium/tt9813792/img',
+    backdrop: 'https://images.metahub.space/background/large/tt9813792/img',
+    logo: 'https://images.metahub.space/logo/medium/tt9813792/img',
+    year: '2024',
+    rating: 7.8,
+    runtimeMinutes: 50,
+    genres: ['رعب', 'غموض', 'خيال علمي'],
+    imdbId: 'tt9813792',
+    playId: 124364,
+    network: 'MGM+',
+    status: 'مستمر',
+    popularity: 95,
+  },
+  {
+    uid: 'sr-tt11198330',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'House of the Dragon',
+    overview:
+      'ملحمة الصراع الأهلي داخل عائلة تارغيريان للسيطرة على العرش الحديدي قبل مئتي عام من أحداث صراع العروش.',
+    poster: 'https://images.metahub.space/poster/medium/tt11198330/img',
+    backdrop: 'https://images.metahub.space/background/large/tt11198330/img',
+    logo: 'https://images.metahub.space/logo/medium/tt11198330/img',
+    year: '2024',
+    rating: 8.4,
+    runtimeMinutes: 60,
+    genres: ['فانتازيا', 'دراما', 'أكشن'],
+    imdbId: 'tt11198330',
+    playId: 94997,
+    network: 'HBO',
+    status: 'مستمر',
+    popularity: 95,
+  },
+  {
+    uid: 'sr-tt14452776',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'The Bear',
+    overview:
+      'طاهٍ شاب حائز على جوائز عالمية يعود إلى شيكاغو لإدارة مطعم عائلته المتعثر وسط ضغوط نفسية ومهنية حادة.',
+    poster: 'https://images.metahub.space/poster/medium/tt14452776/img',
+    backdrop: 'https://images.metahub.space/background/large/tt14452776/img',
+    logo: 'https://images.metahub.space/logo/medium/tt14452776/img',
+    year: '2025',
+    rating: 8.6,
+    runtimeMinutes: 35,
+    genres: ['دراما', 'كوميديا'],
+    imdbId: 'tt14452776',
+    playId: 136315,
+    network: 'FX',
+    status: 'مستمر',
+    popularity: 94,
+  },
+  {
+    uid: 'sr-tt5875444',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'Slow Horses',
+    overview:
+      'فريق من عملاء المخابرات البريطانية المنبوذين في مكتب هامشي ينجحون مراراً في إحباط أخطر التهديدات الأمنية.',
+    poster: 'https://images.metahub.space/poster/medium/tt5875444/img',
+    backdrop: 'https://images.metahub.space/background/large/tt5875444/img',
+    logo: 'https://images.metahub.space/logo/medium/tt5875444/img',
+    year: '2025',
+    rating: 8.3,
+    runtimeMinutes: 48,
+    genres: ['إثارة', 'جريمة', 'دراما'],
+    imdbId: 'tt5875444',
+    playId: 95480,
+    network: 'Apple TV+',
+    status: 'مستمر',
+    popularity: 93,
+  },
+];
 
 export const CURATED_FALLBACK_MOVIES: MediaItem[] = [
   {
@@ -1225,24 +1646,43 @@ export const CURATED_FALLBACK_MOVIES: MediaItem[] = [
     imdbId: 'tt15239678',
     playId: 693134,
     trailerKey: 'Way9Dexny3w',
+    popularity: 99,
   },
   {
-    uid: 'mv-tt0816692',
+    uid: 'mv-tt9218128',
     kind: 'movie',
     isFeatureFilm: true,
-    title: 'Interstellar',
+    title: 'Gladiator II',
     overview:
-      'ينطلق فريق من المستكشفين عبر ثقب دودي في الفضاء العميق بحثاً عن كوكب بديل يضمن بقاء البشرية.',
-    poster: 'https://images.metahub.space/poster/medium/tt0816692/img',
-    backdrop: 'https://images.metahub.space/background/large/tt0816692/img',
-    logo: 'https://images.metahub.space/logo/medium/tt0816692/img',
-    year: '2014',
-    rating: 8.7,
-    runtimeMinutes: 169,
-    genres: ['خيال علمي', 'دراما', 'مغامرة'],
-    imdbId: 'tt0816692',
-    playId: 157336,
-    trailerKey: 'zSWdZVtXT7E',
+      'بعد سنوات من موت ماكسيموس، يُجبر لوشيوس على دخول حلبة الكولوسيوم لمواجهة أباطرة روما الطغاة واستعادة شرف الإمبراطورية.',
+    poster: 'https://images.metahub.space/poster/medium/tt9218128/img',
+    backdrop: 'https://images.metahub.space/background/large/tt9218128/img',
+    logo: 'https://images.metahub.space/logo/medium/tt9218128/img',
+    year: '2024',
+    rating: 7.0,
+    runtimeMinutes: 148,
+    genres: ['أكشن', 'مغامرة', 'دراما'],
+    imdbId: 'tt9218128',
+    playId: 558449,
+    popularity: 97,
+  },
+  {
+    uid: 'mv-tt29623480',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'The Wild Robot',
+    overview:
+      'روبوت متطور يتحطم على جزيرة برية مهجورة ويتعلم التكيف مع الطبيعة القاسية بينما يرعى فرخ أوز يتيم.',
+    poster: 'https://images.metahub.space/poster/medium/tt29623480/img',
+    backdrop: 'https://images.metahub.space/background/large/tt29623480/img',
+    logo: 'https://images.metahub.space/logo/medium/tt29623480/img',
+    year: '2024',
+    rating: 8.3,
+    runtimeMinutes: 102,
+    genres: ['رسوم متحركة', 'مغامرة', 'خيال علمي'],
+    imdbId: 'tt29623480',
+    playId: 1184918,
+    popularity: 96,
   },
   {
     uid: 'mv-tt15398776',
@@ -1261,6 +1701,26 @@ export const CURATED_FALLBACK_MOVIES: MediaItem[] = [
     imdbId: 'tt15398776',
     playId: 872585,
     trailerKey: 'uYPbbksJxIg',
+    popularity: 95,
+  },
+  {
+    uid: 'mv-tt0816692',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'Interstellar',
+    overview:
+      'ينطلق فريق من المستكشفين عبر ثقب دودي في الفضاء العميق بحثاً عن كوكب بديل يضمن بقاء البشرية.',
+    poster: 'https://images.metahub.space/poster/medium/tt0816692/img',
+    backdrop: 'https://images.metahub.space/background/large/tt0816692/img',
+    logo: 'https://images.metahub.space/logo/medium/tt0816692/img',
+    year: '2014',
+    rating: 8.7,
+    runtimeMinutes: 169,
+    genres: ['خيال علمي', 'دراما', 'مغامرة'],
+    imdbId: 'tt0816692',
+    playId: 157336,
+    trailerKey: 'zSWdZVtXT7E',
+    popularity: 94,
   },
   {
     uid: 'mv-tt1375666',
@@ -1279,41 +1739,6 @@ export const CURATED_FALLBACK_MOVIES: MediaItem[] = [
     imdbId: 'tt1375666',
     playId: 27205,
     trailerKey: 'YoHD9XEInc0',
-  },
-  {
-    uid: 'mv-tt0468569',
-    kind: 'movie',
-    isFeatureFilm: true,
-    title: 'The Dark Knight',
-    overview:
-      'عندما ينشر الجوكر الفوضى في شوارع غوثام، يواجه باتمان أصعب اختبار نفسي وأخلاقي في مسيرته.',
-    poster: 'https://images.metahub.space/poster/medium/tt0468569/img',
-    backdrop: 'https://images.metahub.space/background/large/tt0468569/img',
-    logo: 'https://images.metahub.space/logo/medium/tt0468569/img',
-    year: '2008',
-    rating: 9.0,
-    runtimeMinutes: 152,
-    genres: ['أكشن', 'جريمة', 'دراما'],
-    imdbId: 'tt0468569',
-    playId: 155,
-    trailerKey: 'EXeTwQWrcwY',
-  },
-  {
-    uid: 'mv-tt1877830',
-    kind: 'movie',
-    isFeatureFilm: true,
-    title: 'The Batman',
-    overview:
-      'في عامه الثاني لمكافحة الجريمة، يكشف باتمان شبكة فساد عميقة في غوثام أثناء مطاردته لقاتل غامض.',
-    poster: 'https://images.metahub.space/poster/medium/tt1877830/img',
-    backdrop: 'https://images.metahub.space/background/large/tt1877830/img',
-    logo: 'https://images.metahub.space/logo/medium/tt1877830/img',
-    year: '2022',
-    rating: 7.8,
-    runtimeMinutes: 176,
-    genres: ['جريمة', 'غموض', 'أكشن'],
-    imdbId: 'tt1877830',
-    playId: 414906,
-    trailerKey: 'mqqft2x_Aa4',
+    popularity: 93,
   },
 ];

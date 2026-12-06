@@ -1,0 +1,694 @@
+import type { AppLanguage, MobileDockItemId } from '../types/media';
+
+export interface UIStrings {
+  brandName: string;
+  nav: {
+    home: string;
+    series: string;
+    movies: string;
+    anime: string;
+    watchlist: string;
+    downloads: string;
+    settings: string;
+    search: string;
+  };
+  hero: {
+    featured: string;
+    watchNow: string;
+    details: string;
+    download: string;
+    addWatchlist: string;
+    removeWatchlist: string;
+    prevSlide: string;
+    nextSlide: string;
+  };
+  home: {
+    continueWatching: string;
+    trendingNow: string;
+    trendingSubtitle: string;
+    topTen: string;
+    topTenSubtitle: string;
+    latestSeries: string;
+    latestSeriesSubtitle: string;
+    latestMovies: string;
+    latestMoviesSubtitle: string;
+    animeSpotlight: string;
+    animeSubtitle: string;
+    browseGenres: string;
+    topRatedSeries: string;
+    acclaimedMovies: string;
+    viewAll: string;
+    loadErrorTitle: string;
+    loadErrorDesc: string;
+    retry: string;
+  };
+  browse: {
+    seriesTitle: string;
+    seriesSubtitle: string;
+    moviesTitle: string;
+    moviesSubtitle: string;
+    animeTitle: string;
+    animeSubtitle: string;
+    airingToday: string;
+    airingTodaySub: string;
+    sortPopular: string;
+    sortRating: string;
+    sortNewest: string;
+    all: string;
+    availableWorks: string;
+    noMatches: string;
+    noMatchesSub: string;
+    showAll: string;
+    loadMore: string;
+    loadingMore: string;
+  };
+  detail: {
+    back: string;
+    close: string;
+    watchNow: string;
+    resumeMovie: string;
+    download: string;
+    downloadSeason: string;
+    trailer: string;
+    inWatchlist: string;
+    addToWatchlist: string;
+    share: string;
+    copyLink: string;
+    linkCopied: string;
+    episodes: string;
+    readMore: string;
+    showLess: string;
+    cast: string;
+    characters: string;
+    aboutWork: string;
+    genre: string;
+    releaseYear: string;
+    duration: string;
+    avgEpisode: string;
+    originalLang: string;
+    director: string;
+    production: string;
+    relatedWorks: string;
+    relatedSubtitle: string;
+    episodeWord: string;
+    startFirstEpisode: string;
+    playFirstEpisode: string;
+  };
+  download: {
+    title: string;
+    subtitleMovie: string;
+    subtitleSeries: string;
+    modeEpisode: string;
+    modeSeason: string;
+    chooseQuality: string;
+    chooseServer: string;
+    chooseSeason: string;
+    selectAll: string;
+    deselectAll: string;
+    selectedCount: string;
+    estimatedTotal: string;
+    startDownload: string;
+    startBatch: string;
+    exportPlaylist: string;
+    savedNotice: string;
+    batchNotice: string;
+    playlistNotice: string;
+    unavailable: string;
+    emptyTitle: string;
+    emptyDesc: string;
+    pageTitle: string;
+    pageSubtitle: string;
+    clearAll: string;
+    openAgain: string;
+    remove: string;
+    seasonPackLabel: string;
+  };
+  player: {
+    back: string;
+    prevEp: string;
+    nextEp: string;
+    episodes: string;
+    download: string;
+    restart: string;
+    switchServer: string;
+    serversTitle: string;
+    preparing: string;
+    unavailableTitle: string;
+    unavailableDesc: string;
+    backToBrowse: string;
+    nowPlaying: string;
+  };
+  settings: {
+    title: string;
+    subtitle: string;
+    languageSection: string;
+    languageDesc: string;
+    arabicLabel: string;
+    englishLabel: string;
+    sourcesSection: string;
+    sourcesDesc: string;
+    defaultServer: string;
+    defaultQuality: string;
+    autoPlayNext: string;
+    autoPlayNextDesc: string;
+    saveProgress: string;
+    saveProgressDesc: string;
+    mobileBarSection: string;
+    mobileBarDesc: string;
+    enableMobileBar: string;
+    barStyle: string;
+    barStyleLabeled: string;
+    barStyleCompact: string;
+    customizeButtons: string;
+    buttonsHint: string;
+    livePreview: string;
+    displaySection: string;
+    gridDensity: string;
+    densityComfortable: string;
+    densityCompact: string;
+    showRatings: string;
+    pwaSection: string;
+    pwaInstalled: string;
+    pwaReady: string;
+    pwaInstallBtn: string;
+    pwaIOSHint: string;
+    dataSection: string;
+    clearHistory: string;
+    clearDownloads: string;
+    resetSettings: string;
+    exportBackup: string;
+    savedToast: string;
+  };
+  pwa: {
+    bannerTitle: string;
+    bannerDescAndroid: string;
+    bannerDescIOS: string;
+    installNow: string;
+    howToInstall: string;
+    later: string;
+    iosGuideTitle: string;
+    iosStep1: string;
+    iosStep2: string;
+    offlineBanner: string;
+  };
+  watchlist: {
+    title: string;
+    subtitle: string;
+    all: string;
+    series: string;
+    movies: string;
+    anime: string;
+    continueTitle: string;
+    continueSub: string;
+    clearHistory: string;
+    savedTitle: string;
+    emptyTitle: string;
+    emptyDesc: string;
+    explore: string;
+    noCategoryMatches: string;
+    showAllSaved: string;
+  };
+  search: {
+    placeholder: string;
+    cancel: string;
+    recent: string;
+    clear: string;
+    popular: string;
+    byGenre: string;
+    searching: string;
+    noResults: string;
+    noResultsSub: string;
+    all: string;
+    movies: string;
+    series: string;
+    anime: string;
+  };
+  footer: {
+    tagline: string;
+  };
+}
+
+const AR: UIStrings = {
+  brandName: 'سينما',
+  nav: {
+    home: 'الرئيسية',
+    series: 'المسلسلات',
+    movies: 'الأفلام',
+    anime: 'الأنمي',
+    watchlist: 'قائمتي',
+    downloads: 'التحميلات',
+    settings: 'الإعدادات',
+    search: 'بحث',
+  },
+  hero: {
+    featured: 'مميز',
+    watchNow: 'شاهد الآن',
+    details: 'التفاصيل',
+    download: 'تحميل',
+    addWatchlist: 'إضافة إلى قائمتي',
+    removeWatchlist: 'إزالة من قائمتي',
+    prevSlide: 'العرض السابق',
+    nextSlide: 'العرض التالي',
+  },
+  home: {
+    continueWatching: 'متابعة المشاهدة',
+    trendingNow: 'الأكثر رواجاً الآن',
+    trendingSubtitle: 'أحدث الإنتاجات العالمية التي يتصدرها الجمهور هذا الموسم',
+    topTen: 'أفضل 10 أعمال',
+    topTenSubtitle: 'الأعلى تقييماً وشعبية في 2025 – 2026',
+    latestSeries: 'أحدث المسلسلات',
+    latestSeriesSubtitle: 'إصدارات حديثة وحلقات متجددة يومياً',
+    latestMovies: 'أحدث الأفلام',
+    latestMoviesSubtitle: 'أبرز الأفلام السينمائية الحديثة',
+    animeSpotlight: 'عالم الأنمي',
+    animeSubtitle: 'أقوى مواسم الأنمي الحالية والأعلى تقييماً',
+    browseGenres: 'تصفّح حسب التصنيف',
+    topRatedSeries: 'مسلسلات بتقييمات استثنائية',
+    acclaimedMovies: 'أفلام لا تُفوّت',
+    viewAll: 'عرض الكل',
+    loadErrorTitle: 'تعذر تحميل العروض الآن',
+    loadErrorDesc: 'يرجى التحقق من اتصال الإنترنت والمحاولة مرة أخرى.',
+    retry: 'إعادة المحاولة',
+  },
+  browse: {
+    seriesTitle: 'المسلسلات',
+    seriesSubtitle: 'أحدث المسلسلات العالمية 2025–2026 ومواسمها الكاملة للمشاهدة والتحميل.',
+    moviesTitle: 'الأفلام',
+    moviesSubtitle: 'أحدث الإصدارات السينمائية وأعظم الأفلام العالمية بدون إعلانات.',
+    animeTitle: 'الأنمي',
+    animeSubtitle: 'أحدث مسلسلات وأفلام الأنمي المستمرة والمكتملة بجودة فائقة.',
+    airingToday: 'حلقات جديدة اليوم',
+    airingTodaySub: 'مسلسلات تُبث حلقاتها الجديدة الآن',
+    sortPopular: 'الأحدث والأشهر',
+    sortRating: 'الأعلى تقييماً',
+    sortNewest: 'سنة الإصدار',
+    all: 'الكل',
+    availableWorks: 'عمل متاح',
+    noMatches: 'لا توجد أعمال مطابقة لهذا التصنيف',
+    noMatchesSub: 'جرّب اختيار تصنيف آخر أو عرض جميع الأعمال.',
+    showAll: 'عرض الكل',
+    loadMore: 'عرض المزيد',
+    loadingMore: 'جارٍ التحميل...',
+  },
+  detail: {
+    back: 'رجوع',
+    close: 'إغلاق',
+    watchNow: 'شاهد الآن',
+    resumeMovie: 'متابعة الفيلم',
+    download: 'تحميل',
+    downloadSeason: 'تحميل الموسم بالكامل',
+    trailer: 'الإعلان',
+    inWatchlist: 'في قائمتي',
+    addToWatchlist: 'قائمتي',
+    share: 'مشاركة',
+    copyLink: 'نسخ الرابط',
+    linkCopied: 'تم نسخ رابط العمل للمشاركة',
+    episodes: 'الحلقات',
+    readMore: 'قراءة المزيد',
+    showLess: 'عرض أقل',
+    cast: 'طاقم التمثيل',
+    characters: 'الشخصيات الرئيسية',
+    aboutWork: 'معلومات العمل',
+    genre: 'التصنيف',
+    releaseYear: 'سنة الإصدار',
+    duration: 'مدة العرض',
+    avgEpisode: 'متوسط الحلقة',
+    originalLang: 'اللغة الأصلية',
+    director: 'الإخراج',
+    production: 'الإنتاج',
+    relatedWorks: 'أعمال مشابهة',
+    relatedSubtitle: 'قد تنال إعجابك أيضاً',
+    episodeWord: 'الحلقة',
+    startFirstEpisode: 'يمكنك البدء بمشاهدة الحلقة الأولى مباشرة.',
+    playFirstEpisode: 'تشغيل الحلقة الأولى',
+  },
+  download: {
+    title: 'مركز التحميل',
+    subtitleMovie: 'اختر جودة الفيديو والخادم لبدء تنزيل الفيلم.',
+    subtitleSeries: 'حمّل حلقة واحدة أو الموسم بالكامل بالجودة التي تناسبك.',
+    modeEpisode: 'حلقة محددة',
+    modeSeason: 'تحميل الموسم بالكامل',
+    chooseQuality: 'اختر جودة التحميل',
+    chooseServer: 'خادم التحميل',
+    chooseSeason: 'اختر الموسم',
+    selectAll: 'تحديد الكل',
+    deselectAll: 'إلغاء الكل',
+    selectedCount: 'حلقات محددة',
+    estimatedTotal: 'الحجم التقديري',
+    startDownload: 'بدء التحميل',
+    startBatch: 'بدء تحميل الحلقات المحددة',
+    exportPlaylist: 'تنزيل ملف روابط الموسم',
+    savedNotice: 'تم فتح رابط التحميل وإضافته إلى قائمة التحميلات',
+    batchNotice: 'تم تجهيز حزمة الموسم وإضافتها إلى سجل التحميلات',
+    playlistNotice: 'تم تنزيل ملف روابط الموسم بنجاح',
+    unavailable: 'التحميل غير متاح لهذا العمل حالياً.',
+    emptyTitle: 'سجل التحميلات فارغ',
+    emptyDesc: 'أي فيلم أو موسم تبدأ بتحميله سيظهر هنا للوصول السريع إليه.',
+    pageTitle: 'التحميلات',
+    pageSubtitle: 'إدارة الأفلام والمواسم التي قمت بتحميلها أو تجهيزها.',
+    clearAll: 'مسح السجل',
+    openAgain: 'فتح رابط التحميل',
+    remove: 'إزالة',
+    seasonPackLabel: 'موسم كامل',
+  },
+  player: {
+    back: 'رجوع',
+    prevEp: 'السابقة',
+    nextEp: 'الحلقة التالية',
+    episodes: 'الحلقات',
+    download: 'تحميل',
+    restart: 'إعادة التشغيل',
+    switchServer: 'تبديل الخادم',
+    serversTitle: 'اختر خادم البث',
+    preparing: 'جارٍ تجهيز المشاهدة...',
+    unavailableTitle: 'هذا العمل غير متاح للمشاهدة حالياً',
+    unavailableDesc: 'نعمل على تحديث المكتبة باستمرار. يمكنك العودة واختيار عمل آخر.',
+    backToBrowse: 'العودة للتصفح',
+    nowPlaying: 'يُعرض الآن',
+  },
+  settings: {
+    title: 'الإعدادات والتخصيص',
+    subtitle: 'تحكّم في اللغة، خوادم التشغيل، جودة التحميل، وأزرار الشريط السفلي للهاتف.',
+    languageSection: 'لغة الواجهة والاتجاه',
+    languageDesc: 'تبديل لغة التطبيق بالكامل بين العربية (RTL) والإنجليزية (LTR).',
+    arabicLabel: 'العربية',
+    englishLabel: 'English',
+    sourcesSection: 'خوادم البث وجودة التحميل',
+    sourcesDesc: 'اختر الخادم الافتراضي وتفضيلات التشغيل والتحميل بدون إظهار بيانات تقنية.',
+    defaultServer: 'خادم البث الافتراضي',
+    defaultQuality: 'جودة التحميل المفضلة',
+    autoPlayNext: 'الانتقال التلقائي للحلقة التالية',
+    autoPlayNextDesc: 'تفعيل زر وإمكانية التبديل السريع بين الحلقات.',
+    saveProgress: 'حفظ سجل المشاهدة محلياً',
+    saveProgressDesc: 'الاحتفاظ بنقطة التوقف والحلقات المشاهدة على جهازك.',
+    mobileBarSection: 'تخصيص الشريط السفلي للهاتف',
+    mobileBarDesc: 'اختر من 2 إلى 5 أزرار تظهر أسفل الشاشة على الجوال ورتّبها كما تفضّل.',
+    enableMobileBar: 'تفعيل الشريط السفلي على الهاتف',
+    barStyle: 'نمط عرض الأزرار',
+    barStyleLabeled: 'أيقونات مع أسماء',
+    barStyleCompact: 'أيقونات فقط (ناعم)',
+    customizeButtons: 'الأزرار المعروضة والترتيب',
+    buttonsHint: 'يمكنك تفعيل ما بين 2 و 5 أزرار وتغيير ترتيبها بالأسهم.',
+    livePreview: 'معاينة فورية للشريط السفلي',
+    displaySection: 'مظهر الشبكة والبطاقات',
+    gridDensity: 'كثافة العرض في صفحات التصفح',
+    densityComfortable: 'مريح (قياسي)',
+    densityCompact: 'مكثّف (أعمدة أكثر)',
+    showRatings: 'إظهار التقييمات على البطاقات',
+    pwaSection: 'تثبيت التطبيق (PWA)',
+    pwaInstalled: 'التطبيق مثبّت ويعمل بوضع التطبيق المستقل.',
+    pwaReady: 'يمكنك تثبيت سينما+ على هاتفك للوصول الفوري وملء الشاشة.',
+    pwaInstallBtn: 'تثبيت التطبيق الآن',
+    pwaIOSHint: 'على الآيفون: اضغط زر المشاركة في Safari ثم اختر «إضافة إلى الشاشة الرئيسية».',
+    dataSection: 'البيانات والنسخ الاحتياطي',
+    clearHistory: 'مسح سجل المشاهدة',
+    clearDownloads: 'مسح سجل التحميلات',
+    resetSettings: 'استعادة الإعدادات الافتراضية',
+    exportBackup: 'تصدير نسخة احتياطية (JSON)',
+    savedToast: 'تم حفظ الإعدادات',
+  },
+  pwa: {
+    bannerTitle: 'ثبّت تطبيق سينما+',
+    bannerDescAndroid: 'تجربة أسرع بملء الشاشة ووصول فوري من شاشتك الرئيسية.',
+    bannerDescIOS: 'أضف سينما+ إلى شاشتك الرئيسية لتشغيله كتطبيق مستقل.',
+    installNow: 'تثبيت',
+    howToInstall: 'طريقة التثبيت',
+    later: 'لاحقاً',
+    iosGuideTitle: 'التثبيت على iPhone و iPad',
+    iosStep1: '1. اضغط على أيقونة المشاركة (Share) في شريط Safari السفلي.',
+    iosStep2: '2. مرّر للأسفل واختر «إضافة إلى الشاشة الرئيسية» (Add to Home Screen).',
+    offlineBanner: 'أنت غير متصل بالإنترنت — يتم عرض البيانات المحفوظة.',
+  },
+  watchlist: {
+    title: 'قائمتي',
+    subtitle: 'أعمالك المحفوظة وما توقّفت عنده في مكان واحد.',
+    all: 'الكل',
+    series: 'مسلسلات',
+    movies: 'أفلام',
+    anime: 'أنمي',
+    continueTitle: 'متابعة المشاهدة',
+    continueSub: 'استكمل المشاهدة فوراً من آخر نقطة',
+    clearHistory: 'مسح السجل',
+    savedTitle: 'المحفوظات',
+    emptyTitle: 'قائمتك فارغة حالياً',
+    emptyDesc: 'احفظ الأفلام والمسلسلات التي تود مشاهدتها لاحقاً لتصل إليها بسهولة في أي وقت.',
+    explore: 'تصفّح الأعمال',
+    noCategoryMatches: 'لا توجد أعمال محفوظة ضمن هذا القسم.',
+    showAllSaved: 'عرض جميع المحفوظات',
+  },
+  search: {
+    placeholder: 'ابحث عن فيلم، مسلسل، أو أنمي (بالعربية أو الإنجليزية)...',
+    cancel: 'إلغاء',
+    recent: 'عمليات البحث الأخيرة',
+    clear: 'مسح',
+    popular: 'الأكثر بحثاً',
+    byGenre: 'تصفّح حسب التصنيف',
+    searching: 'جارٍ البحث...',
+    noResults: 'لم نعثر على نتائج لـ',
+    noResultsSub: 'تحقق من الإملاء أو جرّب البحث بالاسم الإنجليزي للعمل.',
+    all: 'الكل',
+    movies: 'أفلام',
+    series: 'مسلسلات',
+    anime: 'أنمي',
+  },
+  footer: {
+    tagline: 'مشاهدة سينمائية هادئة بدون إعلانات',
+  },
+};
+
+const EN: UIStrings = {
+  brandName: 'Cinezo',
+  nav: {
+    home: 'Home',
+    series: 'Series',
+    movies: 'Movies',
+    anime: 'Anime',
+    watchlist: 'Watchlist',
+    downloads: 'Downloads',
+    settings: 'Settings',
+    search: 'Search',
+  },
+  hero: {
+    featured: 'Featured',
+    watchNow: 'Watch Now',
+    details: 'Details',
+    download: 'Download',
+    addWatchlist: 'Add to Watchlist',
+    removeWatchlist: 'Remove from Watchlist',
+    prevSlide: 'Previous Slide',
+    nextSlide: 'Next Slide',
+  },
+  home: {
+    continueWatching: 'Continue Watching',
+    trendingNow: 'Trending Now',
+    trendingSubtitle: 'Newest global series and films leading charts right now',
+    topTen: 'Top 10 Picks',
+    topTenSubtitle: 'Highest rated and most watched in 2025 – 2026',
+    latestSeries: 'Latest Series',
+    latestSeriesSubtitle: 'Fresh releases and newly aired episodes',
+    latestMovies: 'Latest Movies',
+    latestMoviesSubtitle: 'Newest cinema highlights ready to stream',
+    animeSpotlight: 'Anime Spotlight',
+    animeSubtitle: 'Top trending and acclaimed anime seasons',
+    browseGenres: 'Browse by Genre',
+    topRatedSeries: 'Critically Acclaimed Series',
+    acclaimedMovies: 'Essential Cinema',
+    viewAll: 'View All',
+    loadErrorTitle: 'Unable to load catalog right now',
+    loadErrorDesc: 'Please check your internet connection and try again.',
+    retry: 'Retry',
+  },
+  browse: {
+    seriesTitle: 'Series',
+    seriesSubtitle: 'Newest 2025–2026 global TV series with full seasons and episode downloads.',
+    moviesTitle: 'Movies',
+    moviesSubtitle: 'Latest cinema releases and acclaimed films, ad-free.',
+    animeTitle: 'Anime',
+    animeSubtitle: 'Trending and top-rated anime series and films.',
+    airingToday: 'Airing Today',
+    airingTodaySub: 'New episodes released today',
+    sortPopular: 'Trending & Latest',
+    sortRating: 'Top Rated',
+    sortNewest: 'Release Year',
+    all: 'All',
+    availableWorks: 'titles available',
+    noMatches: 'No titles match this genre',
+    noMatchesSub: 'Try picking another genre or viewing all titles.',
+    showAll: 'Show All',
+    loadMore: 'Load More',
+    loadingMore: 'Loading...',
+  },
+  detail: {
+    back: 'Back',
+    close: 'Close',
+    watchNow: 'Watch Now',
+    resumeMovie: 'Resume Film',
+    download: 'Download',
+    downloadSeason: 'Download Full Season',
+    trailer: 'Trailer',
+    inWatchlist: 'In Watchlist',
+    addToWatchlist: 'Watchlist',
+    share: 'Share',
+    copyLink: 'Copy Link',
+    linkCopied: 'Shareable link copied to clipboard',
+    episodes: 'Episodes',
+    readMore: 'Read more',
+    showLess: 'Show less',
+    cast: 'Cast',
+    characters: 'Main Characters',
+    aboutWork: 'About',
+    genre: 'Genre',
+    releaseYear: 'Release Year',
+    duration: 'Runtime',
+    avgEpisode: 'Episode Length',
+    originalLang: 'Original Language',
+    director: 'Director',
+    production: 'Network / Studio',
+    relatedWorks: 'Related Titles',
+    relatedSubtitle: 'You might also enjoy',
+    episodeWord: 'Episode',
+    startFirstEpisode: 'Start watching from Episode 1 right away.',
+    playFirstEpisode: 'Play Episode 1',
+  },
+  download: {
+    title: 'Download Manager',
+    subtitleMovie: 'Choose your preferred video quality and download node.',
+    subtitleSeries: 'Download an individual episode or the entire season at once.',
+    modeEpisode: 'Single Episode',
+    modeSeason: 'Full Season',
+    chooseQuality: 'Select Video Quality',
+    chooseServer: 'Download Server',
+    chooseSeason: 'Select Season',
+    selectAll: 'Select All',
+    deselectAll: 'Deselect All',
+    selectedCount: 'episodes selected',
+    estimatedTotal: 'Estimated Size',
+    startDownload: 'Start Download',
+    startBatch: 'Download Selected Episodes',
+    exportPlaylist: 'Export Season Link Pack (.m3u)',
+    savedNotice: 'Download launched and saved to Downloads',
+    batchNotice: 'Season batch prepared and added to Downloads',
+    playlistNotice: 'Season link pack downloaded',
+    unavailable: 'Download is currently unavailable for this title.',
+    emptyTitle: 'No downloads yet',
+    emptyDesc: 'Movies or full seasons you download will appear here for quick access.',
+    pageTitle: 'Downloads',
+    pageSubtitle: 'Manage your queued movies, episodes, and full season packs.',
+    clearAll: 'Clear All',
+    openAgain: 'Open Download Link',
+    remove: 'Remove',
+    seasonPackLabel: 'Full Season',
+  },
+  player: {
+    back: 'Back',
+    prevEp: 'Prev',
+    nextEp: 'Next Episode',
+    episodes: 'Episodes',
+    download: 'Download',
+    restart: 'Restart',
+    switchServer: 'Switch Server',
+    serversTitle: 'Choose Playback Server',
+    preparing: 'Preparing stream...',
+    unavailableTitle: 'Currently unavailable for streaming',
+    unavailableDesc: 'Our catalog updates continuously. Please choose another title.',
+    backToBrowse: 'Back to Browse',
+    nowPlaying: 'Now Playing',
+  },
+  settings: {
+    title: 'Settings & Preferences',
+    subtitle: 'Customize language, playback servers, download quality, and your mobile bottom bar.',
+    languageSection: 'Language & Layout Direction',
+    languageDesc: 'Switch interface language between Arabic (RTL) and English (LTR).',
+    arabicLabel: 'العربية',
+    englishLabel: 'English',
+    sourcesSection: 'Servers & Download Preferences',
+    sourcesDesc: 'Configure your preferred default server and quality without technical clutter.',
+    defaultServer: 'Default Stream Server',
+    defaultQuality: 'Preferred Download Quality',
+    autoPlayNext: 'Quick Episode Transitions',
+    autoPlayNextDesc: 'Enable seamless next/previous episode controls in player.',
+    saveProgress: 'Save Watch Progress Locally',
+    saveProgressDesc: 'Keep resume timestamps and watched episodes on this device.',
+    mobileBarSection: 'Mobile Bottom Bar Customization',
+    mobileBarDesc: 'Choose 2 to 5 shortcuts for your mobile thumb dock and reorder them.',
+    enableMobileBar: 'Show Mobile Bottom Bar',
+    barStyle: 'Button Presentation',
+    barStyleLabeled: 'Icons + Labels',
+    barStyleCompact: 'Icons Only (Minimal)',
+    customizeButtons: 'Visible Buttons & Order',
+    buttonsHint: 'Enable 2 to 5 buttons and reorder them with arrows.',
+    livePreview: 'Live Mobile Bar Preview',
+    displaySection: 'Grid & Card Appearance',
+    gridDensity: 'Browse Grid Density',
+    densityComfortable: 'Comfortable (Standard)',
+    densityCompact: 'Compact (More Columns)',
+    showRatings: 'Show Rating Scores on Cards',
+    pwaSection: 'Install App (PWA)',
+    pwaInstalled: 'Installed and running in standalone app mode.',
+    pwaReady: 'Install Cinezo+ on your device for instant fullscreen access.',
+    pwaInstallBtn: 'Install App Now',
+    pwaIOSHint: 'On iPhone: tap Share in Safari, then choose "Add to Home Screen".',
+    dataSection: 'Library & Data',
+    clearHistory: 'Clear Watch History',
+    clearDownloads: 'Clear Download History',
+    resetSettings: 'Reset Settings to Default',
+    exportBackup: 'Export Library Backup (JSON)',
+    savedToast: 'Settings saved',
+  },
+  pwa: {
+    bannerTitle: 'Install Cinezo+ App',
+    bannerDescAndroid: 'Faster fullscreen cinema experience right from your home screen.',
+    bannerDescIOS: 'Add Cinezo+ to your home screen for standalone app mode.',
+    installNow: 'Install',
+    howToInstall: 'How to Install',
+    later: 'Later',
+    iosGuideTitle: 'Install on iPhone & iPad',
+    iosStep1: '1. Tap the Share button in Safari bottom toolbar.',
+    iosStep2: '2. Scroll down and tap "Add to Home Screen".',
+    offlineBanner: 'You are offline — showing cached data.',
+  },
+  watchlist: {
+    title: 'Watchlist',
+    subtitle: 'Saved titles and resume history in one place.',
+    all: 'All',
+    series: 'Series',
+    movies: 'Movies',
+    anime: 'Anime',
+    continueTitle: 'Continue Watching',
+    continueSub: 'Resume right where you left off',
+    clearHistory: 'Clear History',
+    savedTitle: 'Saved',
+    emptyTitle: 'Your watchlist is empty',
+    emptyDesc: 'Save movies and series to access them easily anytime.',
+    explore: 'Explore Titles',
+    noCategoryMatches: 'No saved titles in this category.',
+    showAllSaved: 'Show All Saved',
+  },
+  search: {
+    placeholder: 'Search movies, series, or anime (Arabic or English)...',
+    cancel: 'Cancel',
+    recent: 'Recent Searches',
+    clear: 'Clear',
+    popular: 'Popular Searches',
+    byGenre: 'Browse by Genre',
+    searching: 'Searching...',
+    noResults: 'No results found for',
+    noResultsSub: 'Check spelling or try searching the original title.',
+    all: 'All',
+    movies: 'Movies',
+    series: 'Series',
+    anime: 'Anime',
+  },
+  footer: {
+    tagline: 'Quiet ad-free cinema streaming',
+  },
+};
+
+export function getStrings(lang: AppLanguage): UIStrings {
+  return lang === 'en' ? EN : AR;
+}
+
+export function getDockItemLabel(id: MobileDockItemId, lang: AppLanguage): string {
+  const s = getStrings(lang).nav;
+  return s[id];
+}
