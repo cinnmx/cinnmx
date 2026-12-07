@@ -1583,7 +1583,10 @@ async function loadArabicOrAsianDetail(item: MediaItem): Promise<MediaDetail> {
 export async function resolvePlayableTarget(
   item: MediaItem
 ): Promise<{ playId: number; isMovie: boolean; imdbId?: string; arabicUrl?: string } | null> {
-  if (item.arabicUrl) {
+  if (
+    item.arabicUrl &&
+    (item.arabicUrl.includes('myseed.tv') || item.arabicUrl.includes('asia2tv.pw'))
+  ) {
     return {
       playId: item.playId || 0,
       isMovie: item.isFeatureFilm,
@@ -1598,21 +1601,43 @@ export async function resolvePlayableTarget(
 
   const cache = readIdCache();
 
+  // If anime came from Arabic catalog without anilistId, resolve AniList ID cleanly by title
+  let resolvedAnilistId = item.anilistId;
+  if (!resolvedAnilistId && item.kind === 'anime' && item.title) {
+    try {
+      const searchQ = `
+        query ($search: String) {
+          Media(type: ANIME, search: $search, isAdult: false) { id }
+        }
+      `;
+      const alRes = await fetchJson<{ data?: { Media?: { id?: number } } }>(ANILIST_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ query: searchQ, variables: { search: item.title } }),
+      });
+      if (alRes.data?.Media?.id) {
+        resolvedAnilistId = alRes.data.Media.id;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   // 1. Anime via AniZip
-  if (item.anilistId) {
-    const hit = cache.anilist[String(item.anilistId)];
+  if (resolvedAnilistId) {
+    const hit = cache.anilist[String(resolvedAnilistId)];
     if (hit) {
       return { playId: hit.id, isMovie: hit.isMovie, imdbId: item.imdbId };
     }
     try {
       const zip = await fetchJson<{
         mappings?: { themoviedb_id?: number; type?: string; imdb_id?: string };
-      }>(`${ANIZIP_URL}?anilist_id=${item.anilistId}`);
+      }>(`${ANIZIP_URL}?anilist_id=${resolvedAnilistId}`);
       const id = zip.mappings?.themoviedb_id;
       const zipImdb = zip.mappings?.imdb_id || item.imdbId;
       if (typeof id === 'number' && id > 0) {
         const isMovie = item.isFeatureFilm || zip.mappings?.type === 'MOVIE';
-        cache.anilist[String(item.anilistId)] = { id, isMovie };
+        cache.anilist[String(resolvedAnilistId)] = { id, isMovie };
         if (zipImdb) cache.imdb[zipImdb] = id;
         writeIdCache(cache);
         return { playId: id, isMovie, imdbId: zipImdb };

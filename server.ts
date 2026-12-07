@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import type { ReadableStream as NodeReadableStream } from 'node:stream/web';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import express from 'express';
@@ -51,6 +53,9 @@ const ALLOWED_HOST_SUFFIXES = [
   '.anime4up.rest',
   '.strem.fun',
   '.kitsu.io',
+  '.okcdn.ru',
+  '.ok.ru',
+  '.vkvideo.ru',
   '.metahub.space',
   '.yts.pw',
   '.yts.mx',
@@ -66,6 +71,8 @@ const ALLOWED_EXACT_HOSTS = new Set([
   'opensubtitles-v3.strem.io',
   'anime-kitsu.strem.fun',
   'kitsu.io',
+  'ok.ru',
+  'vkvideo.ru',
   'rest.opensubtitles.org',
   'dl.opensubtitles.org',
   'q.vidgold.vip',
@@ -576,7 +583,7 @@ async function extractMyseedDirectAndServers(pageUrl: string): Promise<{
   const servers: Array<{ label: string; url: string; kind: 'mp4' | 'embed' }> = [];
   let mp4Url: string | null = null;
 
-  // 1. Check direct video tag or vids.php gateway -> MP4
+  // Extract ONLY clean ad-free direct MP4 stream via vids.php gateway (never popup-ad embeds)
   const vidsRel = html.match(/data-link="(\/vids\.php\?t=[^"]+)"/)?.[1];
   if (vidsRel) {
     try {
@@ -597,7 +604,7 @@ async function extractMyseedDirectAndServers(pageUrl: string): Promise<{
               mp4Url = foundMp4;
               const mp4Tok = signPrefixToken(foundMp4, 6 * 60 * 60 * 1000, 'https://d.myseed.tv/');
               servers.push({
-                label: 'خادم سريع مباشر (MP4)',
+                label: 'خادم مباشر بدون إعلانات (MP4)',
                 url: `/api/media/mp4?t=${encodeURIComponent(mp4Tok)}`,
                 kind: 'mp4',
               });
@@ -606,44 +613,91 @@ async function extractMyseedDirectAndServers(pageUrl: string): Promise<{
         }
       }
     } catch {
-      // continue to fallback embed servers
-    }
-  }
-
-  // 2. Decode base64 multi-servers (`m.myseed.pics/vid/?id=BASE64`)
-  const b64Links = [...html.matchAll(/data-link="https:\/\/m\.myseed\.pics\/vid\/\?id=([A-Za-z0-9+/=_-]+)"/gi)];
-  for (let i = 0; i < b64Links.length; i++) {
-    try {
-      const decoded = Buffer.from(b64Links[i][1], 'base64').toString('utf8');
-      if (decoded.startsWith('https://')) {
-        servers.push({
-          label: `خادم عربي ${servers.length + 1}`,
-          url: decoded,
-          kind: 'embed',
-        });
-      }
-    } catch {
-      // skip
+      // ignore extraction error
     }
   }
 
   return { mp4Url, servers };
 }
 
-async function extractAsia2TvServers(pageUrl: string): Promise<Array<{ label: string; url: string; kind: 'embed' }>> {
+async function extractOkRuDirectVideos(okEmbedUrl: string): Promise<Array<{ quality: string; url: string }>> {
+  try {
+    const res = await fetchUpstream(okEmbedUrl, 8500, { Referer: 'https://ok.ru/' });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const rawOpts = html.match(/data-options="([^"]+)"/)?.[1];
+    if (!rawOpts) return [];
+    const parsed = JSON.parse(decodeHtmlEntities(rawOpts)) as {
+      flashvars?: { metadata?: string | { videos?: Array<{ name?: string; url?: string }> } };
+    };
+    const metaRaw = parsed.flashvars?.metadata;
+    const meta = (typeof metaRaw === 'string' ? JSON.parse(metaRaw) : metaRaw) as {
+      videos?: Array<{ name?: string; url?: string }>;
+    };
+    const list = meta?.videos ?? [];
+    const rank: Record<string, number> = { full: 4, hd: 3, sd: 2, low: 1 };
+    const labels: Record<string, string> = {
+      full: '1080p',
+      hd: '720p',
+      sd: '480p',
+      low: '360p',
+    };
+    return list
+      .filter((v): v is { name: string; url: string } => Boolean(v.name && v.url && rank[v.name]))
+      .sort((a, b) => (rank[b.name] || 0) - (rank[a.name] || 0))
+      .map((v) => ({
+        quality: labels[v.name] || v.name,
+        url: v.url,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+async function extractAsia2TvServers(pageUrl: string): Promise<{
+  mp4Url: string | null;
+  servers: Array<{ label: string; url: string; kind: 'mp4' | 'embed' }>;
+}> {
   const res = await fetchUpstream(pageUrl, 8500, { Referer: `${ASIA2TV_BASE}/` });
-  if (!res.ok) return [];
+  if (!res.ok) return { mp4Url: null, servers: [] };
   const html = await res.text();
-  const out: Array<{ label: string; url: string; kind: 'embed' }> = [];
+
   const matches = [...html.matchAll(/<li[^>]+class="[^"]*serverslist[^"]*"[^>]+data-server="([^"]+)"[^>]*>([^<]+)<\/li>/gi)];
-  for (const m of matches) {
-    const url = decodeHtmlEntities(m[1]).trim();
-    const label = decodeHtmlEntities(m[2]).trim();
-    if (url.startsWith('https://')) {
-      out.push({ label: label || `خادم آسيوي ${out.length + 1}`, url, kind: 'embed' });
+  const rawLinks = matches.map((m) => ({
+    url: decodeHtmlEntities(m[1]).trim(),
+    label: decodeHtmlEntities(m[2]).trim(),
+  }));
+
+  const servers: Array<{ label: string; url: string; kind: 'mp4' | 'embed' }> = [];
+  let mp4Url: string | null = null;
+
+  // 1. Prefer OK.ru -> extract ad-free direct okcdn.ru MP4 streams
+  const okEntry = rawLinks.find((l) => /https:\/\/ok\.ru\/videoembed\//i.test(l.url));
+  if (okEntry) {
+    const directVids = await extractOkRuDirectVideos(okEntry.url);
+    for (const vid of directVids) {
+      if (!isAllowedMediaUrl(vid.url)) continue;
+      if (!mp4Url) mp4Url = vid.url;
+      const mp4Tok = signPrefixToken(vid.url, 6 * 60 * 60 * 1000, 'https://ok.ru/');
+      servers.push({
+        label: `خادم آسيوي مباشر بدون إعلانات (${vid.quality})`,
+        url: `/api/media/mp4?t=${encodeURIComponent(mp4Tok)}`,
+        kind: 'mp4',
+      });
     }
   }
-  return out;
+
+  // 2. Allow ONLY clean ad-free official embed backup (VK Video), blocking all popup hosts
+  const vkEntry = rawLinks.find((l) => /^https:\/\/(?:vkvideo\.ru|vk\.com)\/video_ext\.php/i.test(l.url));
+  if (vkEntry && isAllowedMediaUrl(vkEntry.url)) {
+    servers.push({
+      label: 'خادم احتياطي نظيف (بدون إعلانات)',
+      url: vkEntry.url,
+      kind: 'embed',
+    });
+  }
+
+  return { mp4Url, servers };
 }
 
 async function resolveMp4DownloadPackage(mp4Url: string, referer = 'https://d.myseed.tv/') {
@@ -716,10 +770,9 @@ async function resolveDownloadPackage(params: {
   imdbId?: string;
   arabicUrl?: string;
 }) {
-  // 1. Arabic direct MP4 extraction if item has arabicUrl (ArabSeed / Arabic series & movies)
+  // 1. Arabic/Asian direct ad-free MP4 extraction (ArabSeed / Asia2Tv)
   if (params.arabicUrl && params.arabicUrl.startsWith(ARABSEED_BASE)) {
     let targetEpUrl = params.arabicUrl;
-    // If series post contains episode links matching season/episode, pick exact episode
     if (!params.isMovie && params.episode >= 1) {
       try {
         const res = await fetchUpstream(params.arabicUrl, 8000, { Referer: `${ARABSEED_BASE}/` });
@@ -739,6 +792,34 @@ async function resolveDownloadPackage(params: {
     const { mp4Url } = await extractMyseedDirectAndServers(targetEpUrl);
     if (mp4Url) {
       return await resolveMp4DownloadPackage(mp4Url, 'https://d.myseed.tv/');
+    }
+  }
+
+  if (params.arabicUrl && params.arabicUrl.startsWith(ASIA2TV_BASE)) {
+    let targetEpUrl = params.arabicUrl;
+    if (!params.isMovie && params.episode >= 1 && !decodeURIComponent(targetEpUrl).includes('الحلقة')) {
+      try {
+        const res = await fetchUpstream(params.arabicUrl, 8000, { Referer: `${ASIA2TV_BASE}/` });
+        if (res.ok) {
+          const html = await res.text();
+          const candidates = [
+            ...html.matchAll(/href="(https:\/\/ww1\.asia2tv\.pw\/[^"]+)"/gi),
+          ]
+            .map((m) => m[1])
+            .filter((u) => !/\/(?:category|tag|wp-|actor|page)\//i.test(u));
+          const epHit = candidates.find((u) => {
+            const dec = decodeURIComponent(u);
+            return new RegExp(`(?:الحلقة|episode)-?0?${params.episode}(?:\\b|/|$)`, 'i').test(dec);
+          });
+          if (epHit) targetEpUrl = epHit;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    const { mp4Url } = await extractAsia2TvServers(targetEpUrl);
+    if (mp4Url) {
+      return await resolveMp4DownloadPackage(mp4Url, 'https://ok.ru/');
     }
   }
 
@@ -1498,10 +1579,12 @@ async function startServer() {
     if (pageHtml && resolvedUrl) {
       if (resolvedUrl.startsWith(ASIA2TV_BASE)) {
         const epRegex = new RegExp(
-          `href="(https://ww1\\.asia2tv\\.pw/[^"]*(?:%d8%ad%d9%84%d9%82%d8%a9|episode)[^"]*)"`,
+          `href="(https://ww1\\.asia2tv\\.pw/[^"]*(?:%d8%ad%d9%84%d9%82%d8%a9|الحلقة|episode)[^"]*)"`,
           'gi'
         );
-        const found = [...new Set([...pageHtml.matchAll(epRegex)].map((m) => m[1]))];
+        const found = [...new Set([...pageHtml.matchAll(epRegex)].map((m) => m[1]))].filter(
+          (u) => !/\/(?:category|tag|wp-|actor|page)\//i.test(u)
+        );
         found.forEach((epUrl, idx) => {
           const numMatch = decodeURIComponent(epUrl).match(/(?:الحلقة|episode)-?(\d+)/i);
           const num = numMatch ? Number(numMatch[1]) : idx + 1;
@@ -1591,7 +1674,7 @@ async function startServer() {
         return;
       }
       if (parsed.href.startsWith(ASIA2TV_BASE)) {
-        const servers = await extractAsia2TvServers(parsed.href);
+        const { servers } = await extractAsia2TvServers(parsed.href);
         res.json({ servers });
         return;
       }
@@ -1704,7 +1787,7 @@ async function startServer() {
 
     try {
       const upstream = await fetch(targetUrl.href, {
-        signal: AbortSignal.timeout(30000),
+        signal: AbortSignal.timeout(45000),
         headers: {
           'User-Agent': UPSTREAM_UA,
           ...(verified.r ? { Referer: verified.r } : {}),
@@ -1715,17 +1798,31 @@ async function startServer() {
         res.status(502).end();
         return;
       }
-      const buf = Buffer.from(await upstream.arrayBuffer());
+
       res.status(upstream.status);
       res.setHeader('Content-Type', 'video/mp4');
       res.setHeader('Accept-Ranges', 'bytes');
       const cr = upstream.headers.get('content-range');
       if (cr) res.setHeader('Content-Range', cr);
-      res.setHeader('Content-Length', String(buf.byteLength));
+      const cl = upstream.headers.get('content-length');
+      if (cl) res.setHeader('Content-Length', cl);
       res.setHeader('Cache-Control', 'private, max-age=3600');
-      res.send(buf);
+
+      // For bounded offline chunks (?s=&e=), send crisp buffer; for streaming playback, pipe immediately
+      if (qStart !== null && qEnd !== null) {
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        res.setHeader('Content-Length', String(buf.byteLength));
+        res.send(buf);
+      } else if (upstream.body) {
+        const nodeStream = Readable.fromWeb(upstream.body as unknown as NodeReadableStream<Uint8Array>);
+        req.on('close', () => nodeStream.destroy());
+        nodeStream.pipe(res);
+      } else {
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        res.send(buf);
+      }
     } catch {
-      res.status(504).end();
+      if (!res.headersSent) res.status(504).end();
     }
   });
 

@@ -508,7 +508,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
           } else {
             setDirectMp4Url(null);
             setStreamUrl(pick.url);
-            setSandboxed(false);
+            setSandboxed(true);
           }
           setResolving(false);
         })
@@ -1092,7 +1092,14 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                 className="w-full h-full object-contain bg-black"
                 onCanPlay={() => setFrameReady(true)}
                 onError={() => {
-                  // Fallback to next Arabic embed server if direct MP4 fails
+                  // Try next ad-free MP4 stream first, then clean sandboxed backup
+                  const nextMp4Idx = arabicServers.findIndex(
+                    (s, idx) => idx > selectedArabicIdx && s.kind === 'mp4'
+                  );
+                  if (nextMp4Idx >= 0) {
+                    setSelectedArabicIdx(nextMp4Idx);
+                    return;
+                  }
                   const fallbackIdx = arabicServers.findIndex((s) => s.kind === 'embed');
                   if (fallbackIdx >= 0) {
                     setSelectedArabicIdx(fallbackIdx);
@@ -1111,11 +1118,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                   allow="autoplay; fullscreen; encrypted-media; picture-in-picture; accelerometer; gyroscope"
                   allowFullScreen
                   referrerPolicy="no-referrer"
-                  {...(sandboxed
-                    ? {
-                        sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation',
-                      }
-                    : {})}
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
                   onLoad={() => setFrameReady(true)}
                 />
               )
