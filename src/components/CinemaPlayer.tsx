@@ -37,6 +37,7 @@ import { getStrings } from '../data/i18n';
 import { formatSeasonLabel } from '../data/localization';
 import { fetchMediaDetail, resolvePlayableTarget } from '../services/mediaCatalog';
 import {
+  assembleOfflineMp4Blob,
   getOfflineFileData,
   getOfflinePackage,
   makeOfflineId,
@@ -47,6 +48,7 @@ import { buildStreamUrl, getAnonymizedServerOptions } from '../services/playback
 import { episodeKey } from '../services/userLibrary';
 import type {
   AppLanguage,
+  ArabicServerLink,
   EpisodeItem,
   MediaItem,
   OfflineDownloadRecord,
@@ -60,6 +62,7 @@ interface CinemaPlayerProps {
   watchedEpisodeKeys: string[];
   lang: AppLanguage;
   preferredSourceIndex: number;
+  preferredSubtitleLang?: 'ar' | 'en' | 'off';
   autoPlayNext?: boolean;
   onClose: () => void;
   onChangeEpisode: (
@@ -67,7 +70,8 @@ interface CinemaPlayerProps {
     episode: number,
     episodeTitle?: string,
     still?: string | null,
-    offlineDownloadId?: string
+    offlineDownloadId?: string,
+    arabicEpisodeUrl?: string
   ) => void;
   onDownloadCurrent: (
     item: MediaItem,
@@ -177,6 +181,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   watchedEpisodeKeys,
   lang,
   preferredSourceIndex,
+  preferredSubtitleLang = 'ar',
   autoPlayNext = true,
   onClose,
   onChangeEpisode,
@@ -186,7 +191,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   const strings = getStrings(lang);
   const { item, season, episode, episodeTitle } = playback;
   const serverOptions = useMemo(() => getAnonymizedServerOptions(lang), [lang]);
-  const { completedDownloads } = useOfflineLibrary();
+  const { completedDownloads, initialized: offlineInitialized } = useOfflineLibrary();
 
   const [seasons, setSeasons] = useState<SeasonGroup[]>(playback.seasons ?? []);
   const [drawerSeason, setDrawerSeason] = useState<number>(season);
@@ -215,21 +220,27 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const [activeSubLang, setActiveSubLang] = useState<string>('ar');
+  const [activeSubLang, setActiveSubLang] = useState<string>(preferredSubtitleLang);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [subMenuOpen, setSubMenuOpen] = useState(false);
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
   const controlsHideTimer = useRef<number | null>(null);
 
-  // Online iframe fallback state
+  // Online stream & Arabic/Asian servers state
   const [selectedSourceIndex, setSelectedSourceIndex] = useState<number>(preferredSourceIndex);
   const [resolving, setResolving] = useState(true);
   const [frameReady, setFrameReady] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
-  const [resolvedTarget, setResolvedTarget] = useState<{ playId: number; isMovie: boolean } | null>(
-    null
-  );
+  const [resolvedTarget, setResolvedTarget] = useState<{
+    playId: number;
+    isMovie: boolean;
+    imdbId?: string;
+    arabicUrl?: string;
+  } | null>(null);
+  const [arabicServers, setArabicServers] = useState<ArabicServerLink[]>([]);
+  const [selectedArabicIdx, setSelectedArabicIdx] = useState(0);
+  const [directMp4Url, setDirectMp4Url] = useState<string | null>(null);
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [sandboxed, setSandboxed] = useState(true);
   const [attemptIndex, setAttemptIndex] = useState(0);
@@ -267,26 +278,39 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     setDrawerSeason(season);
   }, [season]);
 
-  // Load offline package when matchedOfflineId is set
+  // Load offline package (wait for IDB initialization if offline)
   useEffect(() => {
-    if (!matchedOfflineId) {
+    const candidateId = matchedOfflineId || makeOfflineId(item.uid, item.isFeatureFilm, season, episode);
+    const shouldTryOffline =
+      Boolean(matchedOfflineId) || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (!shouldTryOffline) {
       setOfflinePkg(null);
       setOfflineReady(false);
       return;
     }
+    if (!offlineInitialized && !matchedOfflineId) return;
+
     let active = true;
     setResolving(true);
     setUnavailable(false);
-    getOfflinePackage(matchedOfflineId).then((pkg) => {
+    getOfflinePackage(candidateId).then((pkg) => {
       if (!active) return;
-      if (pkg && pkg.status === 'completed' && pkg.masterM3u8 && pkg.videoM3u8) {
+      const isValidHls = Boolean(pkg && pkg.status === 'completed' && pkg.masterM3u8 && pkg.videoM3u8);
+      const isValidMp4 = Boolean(
+        pkg && pkg.status === 'completed' && pkg.packageType === 'mp4' && pkg.mp4ChunkKeys?.length
+      );
+      if (pkg && (isValidHls || isValidMp4)) {
         setOfflinePkg(pkg);
         setDuration(pkg.durationSec || 0);
         setResolving(false);
         setUnavailable(false);
-        const arSub = pkg.subtitles?.find((s) => s.lang === 'ar');
-        const enSub = pkg.subtitles?.find((s) => s.lang === 'en');
-        setActiveSubLang(arSub ? 'ar' : enSub ? 'en' : 'off');
+        if (preferredSubtitleLang === 'off') {
+          setActiveSubLang('off');
+        } else {
+          const prefSub = pkg.subtitles?.find((s) => s.lang === preferredSubtitleLang);
+          const fallbackSub = pkg.subtitles?.[0];
+          setActiveSubLang(prefSub?.lang ?? fallbackSub?.lang ?? 'off');
+        }
       } else {
         setOfflinePkg(null);
         setUnavailable(true);
@@ -296,13 +320,15 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     return () => {
       active = false;
     };
-  }, [matchedOfflineId]);
+  }, [matchedOfflineId, offlineInitialized, item.uid, item.isFeatureFilm, season, episode, preferredSubtitleLang]);
 
-  // Initialize hls.js or native Safari SW HLS playback for offline package
+  // Initialize hls.js, Safari SW HLS, or Chunked MP4 offline playback
   useEffect(() => {
     if (!offlinePkg || !videoRef.current) return;
     const video = videoRef.current;
     let hls: Hls | null = null;
+    let mp4BlobUrl: string | null = null;
+    let active = true;
     const trackUrls: string[] = [];
 
     // Attach offline VTT subtitle tracks
@@ -322,9 +348,37 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       }
     }
 
-    const startTime = offlinePkg.savedPositionSec && offlinePkg.savedPositionSec > 5 ? offlinePkg.savedPositionSec : 0;
+    const startTime =
+      offlinePkg.savedPositionSec && offlinePkg.savedPositionSec > 5
+        ? offlinePkg.savedPositionSec
+        : 0;
 
-    if (Hls.isSupported()) {
+    if (offlinePkg.packageType === 'mp4') {
+      const swMp4Url = `/offline-hls/${encodeURIComponent(offlinePkg.id)}/video.mp4`;
+      const fallbackToBlob = async () => {
+        const blob = await assembleOfflineMp4Blob(offlinePkg);
+        if (!active || !blob) return;
+        mp4BlobUrl = URL.createObjectURL(blob);
+        video.src = mp4BlobUrl;
+        if (startTime > 0) video.currentTime = startTime;
+        setOfflineReady(true);
+        video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+      };
+
+      // Use Service Worker streaming route if controlled, otherwise direct Blob assembly
+      if (navigator.serviceWorker?.controller) {
+        video.onerror = () => {
+          video.onerror = null;
+          void fallbackToBlob();
+        };
+        video.src = swMp4Url;
+        if (startTime > 0) video.currentTime = startTime;
+        setOfflineReady(true);
+        video.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+      } else {
+        void fallbackToBlob();
+      }
+    } else if (Hls.isSupported()) {
       const LoaderCls = createOfflineHlsLoaderClass(offlinePkg);
       hls = new Hls({
         enableWorker: false,
@@ -341,7 +395,6 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       });
       hls.on(Hls.Events.ERROR, (_ev, data) => {
         if (data.fatal) {
-          // Fallback to SW virtual route if available
           video.src = `/offline-hls/${encodeURIComponent(offlinePkg.id)}/master.m3u8`;
           setOfflineReady(true);
         }
@@ -356,7 +409,10 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     }
 
     return () => {
+      active = false;
+      video.onerror = null;
       if (hls) hls.destroy();
+      if (mp4BlobUrl) URL.revokeObjectURL(mp4BlobUrl);
       for (const u of trackUrls) URL.revokeObjectURL(u);
     };
   }, [offlinePkg]);
@@ -376,25 +432,43 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     if (videoRef.current) videoRef.current.playbackRate = playbackRate;
   }, [playbackRate]);
 
+  // Resolve current episode's Arabic URL if available
+  const activeEpisodeArabicUrl = useMemo(() => {
+    if (playback.arabicEpisodeUrl) return playback.arabicEpisodeUrl;
+    const epObj = seasons
+      .find((s) => s.season === season)
+      ?.episodes.find((e) => e.number === episode);
+    return epObj?.arabicEpisodeUrl || item.arabicUrl;
+  }, [playback.arabicEpisodeUrl, seasons, season, episode, item.arabicUrl]);
+
   // Online stream setup (only when NOT in offline mode)
   useEffect(() => {
-    if (matchedOfflineId) return;
+    if (matchedOfflineId || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
     let active = true;
     setResolving(true);
     setUnavailable(false);
     setAttemptIndex(0);
     setStreamUrl(null);
+    setDirectMp4Url(null);
+    setArabicServers([]);
+    setSelectedArabicIdx(0);
     setFrameReady(false);
 
     resolvePlayableTarget(item)
       .then((target) => {
         if (!active) return;
-        if (!target) {
+        if (!target && !activeEpisodeArabicUrl) {
           setUnavailable(true);
           setResolving(false);
           return;
         }
-        setResolvedTarget(target);
+        setResolvedTarget(
+          target ?? {
+            playId: 0,
+            isMovie: item.isFeatureFilm,
+            arabicUrl: activeEpisodeArabicUrl,
+          }
+        );
       })
       .catch(() => {
         if (!active) return;
@@ -405,12 +479,59 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     return () => {
       active = false;
     };
-  }, [item.uid, matchedOfflineId]);
+  }, [item.uid, matchedOfflineId, activeEpisodeArabicUrl]);
 
   useEffect(() => {
     if (matchedOfflineId || !resolvedTarget) return;
     let active = true;
     setFrameReady(false);
+
+    const arabicUrlToResolve = activeEpisodeArabicUrl || resolvedTarget.arabicUrl;
+
+    if (arabicUrlToResolve && resolvedTarget.playId <= 0) {
+      fetch(`/api/streams/arabic?url=${encodeURIComponent(arabicUrlToResolve)}`)
+        .then((r) => (r.ok ? r.json() : { servers: [] }))
+        .then((data: { servers?: ArabicServerLink[] }) => {
+          if (!active) return;
+          const srvList = data.servers ?? [];
+          if (srvList.length === 0) {
+            setUnavailable(true);
+            setResolving(false);
+            return;
+          }
+          setArabicServers(srvList);
+          const pick = srvList[selectedArabicIdx] ?? srvList[0];
+          if (pick.kind === 'mp4') {
+            setDirectMp4Url(pick.url);
+            setStreamUrl(null);
+            setFrameReady(true);
+          } else {
+            setDirectMp4Url(null);
+            setStreamUrl(pick.url);
+            setSandboxed(false);
+          }
+          setResolving(false);
+        })
+        .catch(() => {
+          if (active) {
+            setUnavailable(true);
+            setResolving(false);
+          }
+        });
+      const veilTimer = window.setTimeout(() => {
+        if (active) setFrameReady(true);
+      }, 2800);
+      return () => {
+        active = false;
+        window.clearTimeout(veilTimer);
+      };
+    }
+
+    if (resolvedTarget.playId <= 0) {
+      setUnavailable(true);
+      setResolving(false);
+      return;
+    }
 
     buildStreamUrl({
       playId: resolvedTarget.playId,
@@ -422,6 +543,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       lang,
     }).then((res) => {
       if (!active) return;
+      setDirectMp4Url(null);
       setStreamUrl(res.url);
       setSandboxed(res.sandboxed);
       setResolving(false);
@@ -435,7 +557,18 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       active = false;
       window.clearTimeout(veilTimer);
     };
-  }, [matchedOfflineId, resolvedTarget, season, episode, attemptIndex, reloadNonce, selectedSourceIndex, lang]);
+  }, [
+    matchedOfflineId,
+    resolvedTarget,
+    activeEpisodeArabicUrl,
+    selectedArabicIdx,
+    season,
+    episode,
+    attemptIndex,
+    reloadNonce,
+    selectedSourceIndex,
+    lang,
+  ]);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -586,7 +719,8 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                   prevEpisode.number,
                   prevEpisode.title,
                   prevEpisode.still,
-                  hasOff ? offId : undefined
+                  hasOff ? offId : undefined,
+                  prevEpisode.arabicEpisodeUrl
                 );
               }}
               title={strings.player.prevEp}
@@ -610,7 +744,8 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                   nextEpisode.number,
                   nextEpisode.title,
                   nextEpisode.still,
-                  hasOff ? offId : undefined
+                  hasOff ? offId : undefined,
+                  nextEpisode.arabicEpisodeUrl
                 );
               }}
               title={strings.player.nextEp}
@@ -653,7 +788,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
             </button>
           )}
 
-          {!unavailable && (streamUrl || offlinePkg) && (
+          {!unavailable && (streamUrl || directMp4Url || offlinePkg) && (
             <>
               <button
                 type="button"
@@ -945,24 +1080,45 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
             </div>
           </div>
         ) : (
-          /* Online Stream Canvas */
+          /* Online Stream Canvas (Direct MP4 or Embed Iframe) */
           <>
-            {streamUrl && (
-              <iframe
-                key={`${streamUrl}-${reloadNonce}`}
-                src={streamUrl}
-                title={item.title}
-                className="w-full h-full border-0 bg-black"
-                allow="autoplay; fullscreen; encrypted-media; picture-in-picture; accelerometer; gyroscope"
-                allowFullScreen
-                referrerPolicy="no-referrer"
-                {...(sandboxed
-                  ? {
-                      sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation',
-                    }
-                  : {})}
-                onLoad={() => setFrameReady(true)}
+            {directMp4Url ? (
+              <video
+                key={`${directMp4Url}-${reloadNonce}`}
+                src={directMp4Url}
+                controls
+                autoPlay
+                playsInline
+                className="w-full h-full object-contain bg-black"
+                onCanPlay={() => setFrameReady(true)}
+                onError={() => {
+                  // Fallback to next Arabic embed server if direct MP4 fails
+                  const fallbackIdx = arabicServers.findIndex((s) => s.kind === 'embed');
+                  if (fallbackIdx >= 0) {
+                    setSelectedArabicIdx(fallbackIdx);
+                  } else {
+                    setUnavailable(true);
+                  }
+                }}
               />
+            ) : (
+              streamUrl && (
+                <iframe
+                  key={`${streamUrl}-${reloadNonce}`}
+                  src={streamUrl}
+                  title={item.title}
+                  className="w-full h-full border-0 bg-black"
+                  allow="autoplay; fullscreen; encrypted-media; picture-in-picture; accelerometer; gyroscope"
+                  allowFullScreen
+                  referrerPolicy="no-referrer"
+                  {...(sandboxed
+                    ? {
+                        sandbox: 'allow-scripts allow-same-origin allow-forms allow-presentation',
+                      }
+                    : {})}
+                  onLoad={() => setFrameReady(true)}
+                />
+              )
             )}
 
             {(resolving || !frameReady) && (
@@ -996,27 +1152,55 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-              {serverOptions.map((opt) => {
-                const active = selectedSourceIndex === opt.index;
-                return (
-                  <button
-                    key={opt.index}
-                    type="button"
-                    onClick={() => handleSelectServer(opt.index)}
-                    className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
-                      active
-                        ? 'bg-[#0a84ff]/20 border border-[#0a84ff]/50 text-[#f5f5f7]'
-                        : 'bg-white/[0.04] hover:bg-white/[0.09] text-[#d1d1d6]'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <p className="text-[13.5px] font-medium truncate">{opt.label}</p>
-                      <p className="text-[11px] text-[#86868b] mt-0.5">{opt.badge}</p>
-                    </div>
-                    {active && <Check className="w-4 h-4 text-[#0a84ff] shrink-0" />}
-                  </button>
-                );
-              })}
+              {arabicServers.length > 0
+                ? arabicServers.map((srv, idx) => {
+                    const active = selectedArabicIdx === idx;
+                    return (
+                      <button
+                        key={`${srv.label}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedArabicIdx(idx);
+                          setServerMenuOpen(false);
+                          onNotify(srv.label);
+                        }}
+                        className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0a84ff]/20 border border-[#0a84ff]/50 text-[#f5f5f7]'
+                            : 'bg-white/[0.04] hover:bg-white/[0.09] text-[#d1d1d6]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[13.5px] font-medium truncate">{srv.label}</p>
+                          <p className="text-[11px] text-[#86868b] mt-0.5">
+                            {srv.kind === 'mp4' ? 'MP4 Direct' : 'Stream Embed'}
+                          </p>
+                        </div>
+                        {active && <Check className="w-4 h-4 text-[#0a84ff] shrink-0" />}
+                      </button>
+                    );
+                  })
+                : serverOptions.map((opt) => {
+                    const active = selectedSourceIndex === opt.index;
+                    return (
+                      <button
+                        key={opt.index}
+                        type="button"
+                        onClick={() => handleSelectServer(opt.index)}
+                        className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0a84ff]/20 border border-[#0a84ff]/50 text-[#f5f5f7]'
+                            : 'bg-white/[0.04] hover:bg-white/[0.09] text-[#d1d1d6]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[13.5px] font-medium truncate">{opt.label}</p>
+                          <p className="text-[11px] text-[#86868b] mt-0.5">{opt.badge}</p>
+                        </div>
+                        {active && <Check className="w-4 h-4 text-[#0a84ff] shrink-0" />}
+                      </button>
+                    );
+                  })}
             </div>
           </aside>
         )}
@@ -1080,7 +1264,8 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
                         ep.number,
                         ep.title,
                         ep.still,
-                        isOffline ? offId : undefined
+                        isOffline ? offId : undefined,
+                        ep.arabicEpisodeUrl
                       );
                     }}
                     className={`w-full p-2 rounded-xl flex items-center gap-3 text-start transition-colors cursor-pointer ${

@@ -17,6 +17,7 @@ interface MobileBottomBarProps {
   styleMode: 'labeled' | 'compact';
   activeSection: NavSection;
   lang: AppLanguage;
+  activeDownloadsCount?: number;
   onNavigate: (section: NavSection) => void;
   onOpenSearch: () => void;
 }
@@ -37,6 +38,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   styleMode,
   activeSection,
   lang,
+  activeDownloadsCount = 0,
   onNavigate,
   onOpenSearch,
 }) => {
@@ -47,7 +49,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
       aria-label={lang === 'en' ? 'Mobile Bottom Navigation' : 'شريط التنقل السفلي'}
       className="fixed bottom-0 inset-x-0 z-40 md:hidden px-2.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 pointer-events-none"
     >
-      <div className="pointer-events-auto mx-auto max-w-md rounded-2xl apple-glass-soft ring-1 ring-white/[0.1] px-1.5 py-1 flex items-center justify-around gap-1">
+      <div className="pointer-events-auto mx-auto max-w-md rounded-2xl bg-[#101014]/92 backdrop-blur-xl ring-1 ring-white/[0.11] shadow-[0_12px_36px_rgba(0,0,0,0.65)] px-1.5 py-1 flex items-center justify-around gap-1">
         {items.map((id) => {
           const Icon = ICONS[id] ?? Home;
           const label = getDockItemLabel(id, lang);
@@ -66,16 +68,31 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               }}
               aria-current={isActive ? 'page' : undefined}
               aria-label={label}
-              className={`flex-1 min-w-[44px] min-h-[44px] rounded-xl flex flex-col items-center justify-center gap-0.5 px-1 transition-all duration-150 active:scale-95 cursor-pointer ${
+              className={`relative flex-1 min-w-[44px] min-h-[46px] rounded-xl flex flex-col items-center justify-center gap-0.5 px-1 transition-all duration-150 active:scale-95 cursor-pointer ${
                 isActive
-                  ? 'bg-white/[0.13] text-[#f5f5f7]'
+                  ? 'bg-[#0a84ff]/15 text-[#f5f5f7]'
                   : 'text-[#8e8e93] hover:text-[#f5f5f7]'
               }`}
             >
-              <Icon
-                className={`w-[19px] h-[19px] ${isActive ? 'text-[#0a84ff]' : ''}`}
-                strokeWidth={isActive ? 2.2 : 1.8}
-              />
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0.5 w-6 h-[2.5px] rounded-full bg-[#0a84ff]"
+                />
+              )}
+
+              <div className="relative">
+                <Icon
+                  className={`w-[19px] h-[19px] ${isActive ? 'text-[#0a84ff]' : ''}`}
+                  strokeWidth={isActive ? 2.2 : 1.8}
+                />
+                {id === 'downloads' && activeDownloadsCount > 0 && (
+                  <span className="absolute -top-1.5 -end-2 min-w-[16px] h-4 px-1 rounded-full bg-[#0a84ff] text-white text-[9.5px] font-bold flex items-center justify-center tabular-nums">
+                    {activeDownloadsCount}
+                  </span>
+                )}
+              </div>
+
               {styleMode === 'labeled' && (
                 <span className="text-[10.5px] font-medium leading-none truncate max-w-full">
                   {label}

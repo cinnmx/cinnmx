@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import express from 'express';
 import type { Request, Response } from 'express';
 
@@ -18,26 +19,67 @@ const TOKEN_SECRET =
     : crypto.randomBytes(32).toString('hex');
 
 const UPSTREAM_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36';
 
-// Encoded upstream endpoints (kept strictly server-side, never exposed to client)
+// Encoded upstream endpoints (kept strictly server-side, never exposed to client UI)
 const UPSTREAM_PRIMARY = Buffer.from('aHR0cHM6Ly9wdW5rZmxpeC5uZXQ=', 'base64').toString('utf8');
 const UPSTREAM_REF = Buffer.from('aHR0cHM6Ly9wbGF5ZXIuY2luZXpvLmxpdmUv', 'base64').toString('utf8');
-const SUB_API_BASE = Buffer.from(
-  'aHR0cHM6Ly9vcGVuc3VidGl0bGVzLXYzLnN0cmVtLmlv',
-  'base64'
-).toString('utf8');
+const OSUB_REST_BASE = Buffer.from('aHR0cHM6Ly9yZXN0Lm9wZW5zdWJ0aXRsZXMub3Jn', 'base64').toString('utf8');
+const ELCINEMA_BASE = 'https://elcinema.com';
+const ARABSEED_BASE = Buffer.from('aHR0cHM6Ly9tLm15c2VlZC50dg==', 'base64').toString('utf8');
+const ASIA2TV_BASE = Buffer.from('aHR0cHM6Ly93dzEuYXNpYTJ0di5wdw==', 'base64').toString('utf8');
+const ANIME4UP_BASE = Buffer.from('aHR0cHM6Ly9hbmltZWU0dXAuY29t', 'base64').toString('utf8');
+const CINEMETA_MOVIES = 'https://cinemeta-catalogs.strem.io/top/catalog/movie/top.json';
+const CINEMETA_MOVIES_ALT = 'https://v3-cinemeta.strem.io/catalog/movie/top.json';
+const YTS_MOVIES = 'https://yts.lt/api/v2/list_movies.json?sort_by=download_count&limit=40';
+const KITSU_ANIME = 'https://anime-kitsu.strem.fun/catalog/anime/kitsu-anime-trending.json';
 
 type VideoQuality = '2160p' | '1080p' | '720p' | '480p';
-
 const VALID_QUALITIES: VideoQuality[] = ['2160p', '1080p', '720p', '480p'];
 
-const ALLOWED_HOST_SUFFIXES = ['.punkflix.net', '.strem.io', '.vidgold.vip', '.flikhub.net'];
+const ALLOWED_HOST_SUFFIXES = [
+  '.punkflix.net',
+  '.strem.io',
+  '.vidgold.vip',
+  '.flikhub.net',
+  '.elcinema.com',
+  '.myseed.tv',
+  '.myseed.pics',
+  '.cdn.makeup',
+  '.asia2tv.pw',
+  '.animee4up.com',
+  '.anime4up.rest',
+  '.strem.fun',
+  '.kitsu.io',
+  '.metahub.space',
+  '.yts.pw',
+  '.yts.mx',
+  '.yts.lt',
+  '.opensubtitles.org',
+  '.tvmaze.com',
+  '.anilist.co',
+];
+
 const ALLOWED_EXACT_HOSTS = new Set([
   'punkflix.net',
   'media.punkflix.net',
   'opensubtitles-v3.strem.io',
+  'anime-kitsu.strem.fun',
+  'kitsu.io',
+  'rest.opensubtitles.org',
+  'dl.opensubtitles.org',
   'q.vidgold.vip',
+  'elcinema.com',
+  'media0110.elcinema.com',
+  'media.elcinema.com',
+  'm.myseed.tv',
+  'd.myseed.tv',
+  'm.myseed.pics',
+  'ww1.asia2tv.pw',
+  'animee4up.com',
+  'images.metahub.space',
+  'static.tvmaze.com',
+  's4.anilist.co',
 ]);
 
 function isPrivateOrBlockedHost(hostname: string): boolean {
@@ -53,7 +95,6 @@ function isPrivateOrBlockedHost(hostname: string): boolean {
   ) {
     return true;
   }
-  // Block IPv4 private / link-local ranges
   const ipv4Match = lower.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4Match) {
     const a = Number(ipv4Match[1]);
@@ -87,12 +128,13 @@ function isAllowedMediaUrl(rawUrl: string): URL | null {
 }
 
 interface PrefixTokenPayload {
-  b: string; // base URL (directory or full URL)
+  b: string; // base URL (directory or full MP4 URL)
+  r?: string; // optional referer
   e: number; // expiry epoch ms
 }
 
-function signPrefixToken(baseUrl: string, ttlMs = 6 * 60 * 60 * 1000): string {
-  const payload: PrefixTokenPayload = { b: baseUrl, e: Date.now() + ttlMs };
+function signPrefixToken(baseUrl: string, ttlMs = 6 * 60 * 60 * 1000, referer?: string): string {
+  const payload: PrefixTokenPayload = { b: baseUrl, r: referer, e: Date.now() + ttlMs };
   const data = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
   const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(data).digest('base64url');
   return `${data}.${sig}`;
@@ -118,6 +160,79 @@ function verifyPrefixToken(token: string): PrefixTokenPayload | null {
     return null;
   }
 }
+
+/* ───────────────────────── Lightweight In-Memory Cache ───────────────────────── */
+
+const serverCache = new Map<string, { ts: number; data: unknown }>();
+function getCached<T>(key: string, ttlMs = 15 * 60 * 1000): T | null {
+  const entry = serverCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts > ttlMs) {
+    serverCache.delete(key);
+    return null;
+  }
+  return entry.data as T;
+}
+function setCached(key: string, data: unknown): void {
+  if (serverCache.size > 250) {
+    const firstKey = serverCache.keys().next().value;
+    if (firstKey) serverCache.delete(firstKey);
+  }
+  serverCache.set(key, { ts: Date.now(), data });
+}
+
+/* ───────────────────────── HTML & Text Utilities ───────────────────────── */
+
+function decodeHtmlEntities(str: string): string {
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&#(\d+);/g, (_, num) => String.fromCharCode(Number(num)))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripTags(html: string): string {
+  return decodeHtmlEntities(html.replace(/<[^>]+>/g, ' '));
+}
+
+function extractArabicCleanTitle(rawTitle: string): { title: string; year: string } {
+  const clean = decodeHtmlEntities(rawTitle)
+    .replace(/^(مشاهدة|مسلسل|فيلم|انمي|أنمي|الحلقة|برنامج)\s+/i, '')
+    .replace(/مترجم(ة)?(\s+اون\s*لاين)?/gi, '')
+    .replace(/اون\s*لاين/gi, '')
+    .replace(/الحلقة\s*\d+.*$/i, '')
+    .replace(/الموسم\s+\S+.*$/i, '')
+    .replace(/s\d+\s*eps?\d+.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const yMatch = rawTitle.match(/\b(19\d{2}|20[0-2]\d)\b/);
+  return { title: clean || decodeHtmlEntities(rawTitle), year: yMatch?.[1] || '' };
+}
+
+async function fetchUpstream(
+  url: string,
+  timeoutMs = 10000,
+  extraHeaders: Record<string, string> = {}
+): Promise<globalThis.Response> {
+  if (!isAllowedMediaUrl(url)) {
+    throw new Error('Blocked URL');
+  }
+  return fetch(url, {
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: {
+      'User-Agent': UPSTREAM_UA,
+      'Accept-Language': 'ar,en;q=0.9',
+      ...extraHeaders,
+    },
+  });
+}
+
+/* ───────────────────────── HLS Playlist Helpers ───────────────────────── */
 
 function qualityFromHeight(height: number, width: number): VideoQuality {
   if (height >= 1800 || width >= 3400) return '2160p';
@@ -187,7 +302,7 @@ function parseMasterM3u8(
             url: resolved,
           });
         } catch {
-          // skip invalid
+          // skip
         }
       }
     } else if (line.startsWith('#EXT-X-STREAM-INF:')) {
@@ -217,7 +332,7 @@ function parseMasterM3u8(
           url: resolved,
         });
       } catch {
-        // skip invalid
+        // skip
       }
     }
   }
@@ -292,13 +407,12 @@ function rewriteMediaM3u8(
       continue;
     }
 
-    // Segment URI
     try {
       const absUrl = new URL(line, playlistUrl).href;
       const segKey = registerFile(absUrl);
       outLines.push(segKey);
     } catch {
-      // skip invalid segment URI
+      // skip
     }
   }
 
@@ -318,18 +432,69 @@ function srtToVtt(srt: string): string {
   return clean.startsWith('WEBVTT') ? clean : `WEBVTT\n\n${clean}`;
 }
 
-async function fetchUpstream(url: string, timeoutMs = 10000): Promise<globalThis.Response> {
-  if (!isAllowedMediaUrl(url)) {
-    throw new Error('Blocked URL');
+/* ───────────────────────── Modern Arabic & English Subtitles (OpenSubtitles REST + GZ) ───────────────────────── */
+
+async function fetchOpenSubtitlesRest(
+  imdbId: string,
+  isMovie: boolean,
+  season: number,
+  episode: number,
+  langCode3: 'ara' | 'eng'
+): Promise<string | null> {
+  const cleanNum = imdbId.replace(/^tt/i, '').replace(/\D/g, '');
+  if (!cleanNum) return null;
+  const searchUrl = isMovie
+    ? `${OSUB_REST_BASE}/search/imdbid-${cleanNum}/sublanguageid-${langCode3}`
+    : `${OSUB_REST_BASE}/search/episode-${episode}/imdbid-${cleanNum}/season-${season}/sublanguageid-${langCode3}`;
+
+  try {
+    const res = await fetch(searchUrl, {
+      signal: AbortSignal.timeout(5500),
+      headers: {
+        'User-Agent': 'TemporaryUserAgent',
+        'X-User-Agent': 'TemporaryUserAgent',
+        Accept: 'application/json',
+      },
+    });
+    if (!res.ok) return null;
+    const list = (await res.json()) as Array<{
+      SubDownloadLink?: string;
+      SubDownloadsCnt?: string;
+      SubFormat?: string;
+    }>;
+    if (!Array.isArray(list) || list.length === 0) return null;
+
+    // Prefer SRT sorted by download count
+    const sorted = [...list]
+      .filter((s) => s.SubDownloadLink && isAllowedMediaUrl(s.SubDownloadLink))
+      .sort((a, b) => Number(b.SubDownloadsCnt || 0) - Number(a.SubDownloadsCnt || 0));
+
+    for (const candidate of sorted.slice(0, 2)) {
+      if (!candidate.SubDownloadLink) continue;
+      try {
+        const dlRes = await fetch(candidate.SubDownloadLink, {
+          signal: AbortSignal.timeout(5000),
+          headers: { 'User-Agent': 'TemporaryUserAgent' },
+        });
+        if (!dlRes.ok) continue;
+        const rawBuf = Buffer.from(await dlRes.arrayBuffer());
+        let text = '';
+        if (candidate.SubDownloadLink.endsWith('.gz') || (rawBuf[0] === 0x1f && rawBuf[1] === 0x8b)) {
+          text = zlib.gunzipSync(rawBuf).toString('utf8');
+        } else {
+          text = rawBuf.toString('utf8');
+        }
+        if (text.includes('-->')) {
+          return srtToVtt(text);
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+  } catch {
+    // ignore
   }
-  return fetch(url, {
-    signal: AbortSignal.timeout(timeoutMs),
-    headers: {
-      'User-Agent': UPSTREAM_UA,
-      Origin: UPSTREAM_REF.slice(0, -1),
-      Referer: UPSTREAM_REF,
-    },
-  });
+  return null;
 }
 
 async function fetchSubtitles(
@@ -342,14 +507,17 @@ async function fetchSubtitles(
   const results: Array<{ lang: string; label: string; vtt: string }> = [];
   const addedLangs = new Set<string>();
 
-  // 1. Check provider inline VTT subtitles (English/etc)
+  // 1. Provider inline subtitles
   for (const s of providerSubs) {
     if (!s.url || !isAllowedMediaUrl(s.url)) continue;
     const code = (s.language || 'und').toLowerCase().slice(0, 2);
     if (code !== 'ar' && code !== 'en') continue;
     if (addedLangs.has(code)) continue;
     try {
-      const res = await fetchUpstream(s.url, 4000);
+      const res = await fetchUpstream(s.url, 4000, {
+        Origin: UPSTREAM_REF.slice(0, -1),
+        Referer: UPSTREAM_REF,
+      });
       if (!res.ok) continue;
       const text = await res.text();
       if (text.includes('-->')) {
@@ -365,52 +533,172 @@ async function fetchSubtitles(
     }
   }
 
-  // 2. Fetch Arabic & English subtitles via Stremio OpenSubtitles v3 when IMDb ID is known
-  if (imdbId && /^tt\d{4,12}$/.test(imdbId) && (!addedLangs.has('ar') || !addedLangs.has('en'))) {
-    try {
-      const target = isMovie
-        ? `${SUB_API_BASE}/subtitles/movie/${encodeURIComponent(imdbId)}.json`
-        : `${SUB_API_BASE}/subtitles/series/${encodeURIComponent(imdbId)}:${season}:${episode}.json`;
-      const res = await fetchUpstream(target, 4500);
-      if (res.ok) {
-        const data = (await res.json()) as {
-          subtitles?: Array<{ lang?: string; url?: string }>;
-        };
-        const subs = data.subtitles ?? [];
-        const picks: Array<{ code: 'ar' | 'en'; label: string; url: string }> = [];
-
-        if (!addedLangs.has('ar')) {
-          const ar = subs.find((s) => (s.lang === 'ara' || s.lang === 'ar') && s.url);
-          if (ar?.url) picks.push({ code: 'ar', label: 'العربية', url: ar.url });
-        }
-        if (!addedLangs.has('en')) {
-          const en = subs.find((s) => (s.lang === 'eng' || s.lang === 'en') && s.url);
-          if (en?.url) picks.push({ code: 'en', label: 'English', url: en.url });
-        }
-
-        await Promise.all(
-          picks.map(async (pick) => {
-            if (!isAllowedMediaUrl(pick.url)) return;
-            try {
-              const subRes = await fetchUpstream(pick.url, 4000);
-              if (!subRes.ok) return;
-              const raw = await subRes.text();
-              if (raw.includes('-->')) {
-                results.push({ lang: pick.code, label: pick.label, vtt: srtToVtt(raw) });
-              }
-            } catch {
-              // skip
-            }
-          })
-        );
-      }
-    } catch {
-      // subtitles optional
+  // 2. Modern Arabic & English subtitles via OpenSubtitles REST API (works for movies, series & modern anime!)
+  if (imdbId && /^tt\d{4,12}$/.test(imdbId)) {
+    const tasks: Array<Promise<void>> = [];
+    if (!addedLangs.has('ar')) {
+      tasks.push(
+        fetchOpenSubtitlesRest(imdbId, isMovie, season, episode, 'ara').then((vtt) => {
+          if (vtt) {
+            addedLangs.add('ar');
+            results.unshift({ lang: 'ar', label: 'العربية', vtt });
+          }
+        })
+      );
     }
+    if (!addedLangs.has('en')) {
+      tasks.push(
+        fetchOpenSubtitlesRest(imdbId, isMovie, season, episode, 'eng').then((vtt) => {
+          if (vtt) {
+            addedLangs.add('en');
+            results.push({ lang: 'en', label: 'English', vtt });
+          }
+        })
+      );
+    }
+    await Promise.allSettled(tasks);
   }
 
   return results;
 }
+
+/* ───────────────────────── Arabic Direct MP4 & Embed Extractors (ArabSeed / Asia2Tv / Anime4up) ───────────────────────── */
+
+async function extractMyseedDirectAndServers(pageUrl: string): Promise<{
+  mp4Url: string | null;
+  servers: Array<{ label: string; url: string; kind: 'mp4' | 'embed' }>;
+}> {
+  const cleanUrl = pageUrl.endsWith('/watch/') ? pageUrl : `${pageUrl.replace(/\/$/, '')}/watch/`;
+  const res = await fetchUpstream(cleanUrl, 9000, { Referer: `${ARABSEED_BASE}/` });
+  if (!res.ok) return { mp4Url: null, servers: [] };
+  const html = await res.text();
+
+  const servers: Array<{ label: string; url: string; kind: 'mp4' | 'embed' }> = [];
+  let mp4Url: string | null = null;
+
+  // 1. Check direct video tag or vids.php gateway -> MP4
+  const vidsRel = html.match(/data-link="(\/vids\.php\?t=[^"]+)"/)?.[1];
+  if (vidsRel) {
+    try {
+      const vpRes = await fetchUpstream(`${ARABSEED_BASE}${vidsRel}`, 7000, {
+        Referer: `${ARABSEED_BASE}/`,
+      });
+      if (vpRes.ok) {
+        const vpHtml = await vpRes.text();
+        const gwUrl = vpHtml
+          .match(/<iframe[^>]+src="([^"]+)"/i)?.[1]
+          ?.replace(/&amp;/g, '&');
+        if (gwUrl && isAllowedMediaUrl(gwUrl)) {
+          const gwRes = await fetchUpstream(gwUrl, 7000, { Referer: `${ARABSEED_BASE}/` });
+          if (gwRes.ok) {
+            const gwHtml = await gwRes.text();
+            const foundMp4 = gwHtml.match(/https:\/\/[^"'\s<>]+\.mp4[^"'\s<>]*/)?.[0];
+            if (foundMp4 && isAllowedMediaUrl(foundMp4)) {
+              mp4Url = foundMp4;
+              const mp4Tok = signPrefixToken(foundMp4, 6 * 60 * 60 * 1000, 'https://d.myseed.tv/');
+              servers.push({
+                label: 'خادم سريع مباشر (MP4)',
+                url: `/api/media/mp4?t=${encodeURIComponent(mp4Tok)}`,
+                kind: 'mp4',
+              });
+            }
+          }
+        }
+      }
+    } catch {
+      // continue to fallback embed servers
+    }
+  }
+
+  // 2. Decode base64 multi-servers (`m.myseed.pics/vid/?id=BASE64`)
+  const b64Links = [...html.matchAll(/data-link="https:\/\/m\.myseed\.pics\/vid\/\?id=([A-Za-z0-9+/=_-]+)"/gi)];
+  for (let i = 0; i < b64Links.length; i++) {
+    try {
+      const decoded = Buffer.from(b64Links[i][1], 'base64').toString('utf8');
+      if (decoded.startsWith('https://')) {
+        servers.push({
+          label: `خادم عربي ${servers.length + 1}`,
+          url: decoded,
+          kind: 'embed',
+        });
+      }
+    } catch {
+      // skip
+    }
+  }
+
+  return { mp4Url, servers };
+}
+
+async function extractAsia2TvServers(pageUrl: string): Promise<Array<{ label: string; url: string; kind: 'embed' }>> {
+  const res = await fetchUpstream(pageUrl, 8500, { Referer: `${ASIA2TV_BASE}/` });
+  if (!res.ok) return [];
+  const html = await res.text();
+  const out: Array<{ label: string; url: string; kind: 'embed' }> = [];
+  const matches = [...html.matchAll(/<li[^>]+class="[^"]*serverslist[^"]*"[^>]+data-server="([^"]+)"[^>]*>([^<]+)<\/li>/gi)];
+  for (const m of matches) {
+    const url = decodeHtmlEntities(m[1]).trim();
+    const label = decodeHtmlEntities(m[2]).trim();
+    if (url.startsWith('https://')) {
+      out.push({ label: label || `خادم آسيوي ${out.length + 1}`, url, kind: 'embed' });
+    }
+  }
+  return out;
+}
+
+async function resolveMp4DownloadPackage(mp4Url: string, referer = 'https://d.myseed.tv/') {
+  const head = await fetch(mp4Url, {
+    method: 'HEAD',
+    signal: AbortSignal.timeout(9000),
+    headers: { 'User-Agent': UPSTREAM_UA, Referer: referer },
+  });
+  let totalBytes = Number(head.headers.get('content-length') || 0);
+  if (!totalBytes || totalBytes < 50_000) {
+    // Fallback probe with Range 0-0
+    const probe = await fetch(mp4Url, {
+      signal: AbortSignal.timeout(9000),
+      headers: { 'User-Agent': UPSTREAM_UA, Referer: referer, Range: 'bytes=0-0' },
+    });
+    const cr = probe.headers.get('content-range') || '';
+    const m = cr.match(/\/(\d+)$/);
+    if (m) totalBytes = Number(m[1]);
+  }
+  if (!totalBytes || totalBytes < 50_000) {
+    throw new Error('STREAM_UNAVAILABLE');
+  }
+
+  // Split into clean 2MB Range chunks so mobile browsers stream & store safely without OOM!
+  const CHUNK_SIZE = 2 * 1024 * 1024;
+  const numChunks = Math.ceil(totalBytes / CHUNK_SIZE);
+  const tok = signPrefixToken(mp4Url, 8 * 60 * 60 * 1000, referer);
+  const files: Array<{ key: string; url: string; rangeStart: number; rangeEnd: number }> = [];
+  for (let i = 0; i < numChunks; i++) {
+    const start = i * CHUNK_SIZE;
+    const end = Math.min(totalBytes - 1, start + CHUNK_SIZE - 1);
+    files.push({
+      key: `mp4_${String(i).padStart(4, '0')}.bin`,
+      url: `/api/media/mp4?t=${encodeURIComponent(tok)}&s=${start}&e=${end}`,
+      rangeStart: start,
+      rangeEnd: end,
+    });
+  }
+
+  return {
+    packageType: 'mp4' as const,
+    availableQualities: [{ quality: '1080p' as VideoQuality, width: 1920, height: 1080, estimatedBytes: totalBytes }],
+    resolvedQuality: '1080p' as VideoQuality,
+    resolution: '1920x1080',
+    durationSec: 0,
+    estimatedBytes: totalBytes,
+    masterM3u8: '',
+    videoM3u8: '',
+    audioM3u8: null,
+    files: files.map((f) => ({ key: f.key, url: f.url })),
+    subtitles: [] as Array<{ lang: string; label: string; vtt: string }>,
+  };
+}
+
+/* ───────────────────────── Primary Global HLS Download Extractor ───────────────────────── */
 
 interface UpstreamStreamPayload {
   duration_ms?: number;
@@ -420,18 +708,53 @@ interface UpstreamStreamPayload {
 }
 
 async function resolveDownloadPackage(params: {
-  playId: number;
+  playId?: number;
   isMovie: boolean;
   season: number;
   episode: number;
   quality: VideoQuality;
   imdbId?: string;
+  arabicUrl?: string;
 }) {
+  // 1. Arabic direct MP4 extraction if item has arabicUrl (ArabSeed / Arabic series & movies)
+  if (params.arabicUrl && params.arabicUrl.startsWith(ARABSEED_BASE)) {
+    let targetEpUrl = params.arabicUrl;
+    // If series post contains episode links matching season/episode, pick exact episode
+    if (!params.isMovie && params.episode >= 1) {
+      try {
+        const res = await fetchUpstream(params.arabicUrl, 8000, { Referer: `${ARABSEED_BASE}/` });
+        if (res.ok) {
+          const html = await res.text();
+          const epRegex = new RegExp(
+            `href="(https://m\\.myseed\\.tv/[^"]*(?:eps?${params.episode}|%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-${params.episode})[^"]*)"`,
+            'i'
+          );
+          const foundEp = html.match(epRegex)?.[1];
+          if (foundEp) targetEpUrl = foundEp;
+        }
+      } catch {
+        // fallback to base url
+      }
+    }
+    const { mp4Url } = await extractMyseedDirectAndServers(targetEpUrl);
+    if (mp4Url) {
+      return await resolveMp4DownloadPackage(mp4Url, 'https://d.myseed.tv/');
+    }
+  }
+
+  // 2. Primary global HLS extractor (supports Movies, Global Series & Anime via TMDB ID)
+  if (!params.playId || params.playId <= 0) {
+    throw new Error('STREAM_UNAVAILABLE');
+  }
+
   const endpoint = params.isMovie
     ? `${UPSTREAM_PRIMARY}/movie/${params.playId}.json`
     : `${UPSTREAM_PRIMARY}/tv/${params.playId}/${params.season}/${params.episode}.json`;
 
-  const metaRes = await fetchUpstream(endpoint, 10000);
+  const metaRes = await fetchUpstream(endpoint, 10000, {
+    Origin: UPSTREAM_REF.slice(0, -1),
+    Referer: UPSTREAM_REF,
+  });
   if (!metaRes.ok) {
     throw new Error('STREAM_UNAVAILABLE');
   }
@@ -441,7 +764,10 @@ async function resolveDownloadPackage(params: {
     throw new Error('STREAM_UNAVAILABLE');
   }
 
-  const masterRes = await fetchUpstream(masterUrl, 10000);
+  const masterRes = await fetchUpstream(masterUrl, 10000, {
+    Origin: UPSTREAM_REF.slice(0, -1),
+    Referer: UPSTREAM_REF,
+  });
   if (!masterRes.ok) {
     throw new Error('STREAM_UNAVAILABLE');
   }
@@ -462,7 +788,6 @@ async function resolveDownloadPackage(params: {
     const { variants, audios } = parseMasterM3u8(masterText, masterUrl);
     if (variants.length === 0) throw new Error('STREAM_UNAVAILABLE');
 
-    // Sort descending by height/bitrate and deduplicate by quality bucket
     const sorted = [...variants].sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth);
     const seenQ = new Set<VideoQuality>();
     const dedupedVariants: ParsedVariant[] = [];
@@ -500,7 +825,6 @@ async function resolveDownloadPackage(params: {
         null;
     }
   } else {
-    // Master URL is already a single media playlist
     const resStr = meta.quality?.resolution || '1920x1080';
     const [wRaw, hRaw] = resStr.split('x');
     const width = parseInt(wRaw || '1920', 10) || 1920;
@@ -527,8 +851,10 @@ async function resolveDownloadPackage(params: {
   }
 
   const [videoPlRes, audioPlRes, subtitles] = await Promise.all([
-    fetchUpstream(selectedVariant.url, 10000),
-    selectedAudio ? fetchUpstream(selectedAudio.url, 10000) : Promise.resolve(null),
+    fetchUpstream(selectedVariant.url, 10000, { Origin: UPSTREAM_REF.slice(0, -1), Referer: UPSTREAM_REF }),
+    selectedAudio
+      ? fetchUpstream(selectedAudio.url, 10000, { Origin: UPSTREAM_REF.slice(0, -1), Referer: UPSTREAM_REF })
+      : Promise.resolve(null),
     fetchSubtitles(params.imdbId, params.isMovie, params.season, params.episode, meta.subtitles),
   ]);
 
@@ -549,7 +875,6 @@ async function resolveDownloadPackage(params: {
   const estimatedBytes =
     durationSec > 0 ? Math.round((selectedVariant.bandwidth * durationSec) / 8) : 0;
 
-  // Build compact virtual master playlist referencing local virtual files
   const masterLines = ['#EXTM3U', '#EXT-X-VERSION:7', '#EXT-X-INDEPENDENT-SEGMENTS'];
   if (rewrittenAudio) {
     masterLines.push(
@@ -562,7 +887,6 @@ async function resolveDownloadPackage(params: {
     'video.m3u8'
   );
 
-  // Create signed prefix tokens grouped by directory URL so payload stays compact
   const allRemoteFiles = [...rewrittenVideo.files, ...(rewrittenAudio?.files ?? [])];
   const prefixCache = new Map<string, string>();
 
@@ -582,6 +906,7 @@ async function resolveDownloadPackage(params: {
   });
 
   return {
+    packageType: 'hls' as const,
     availableQualities,
     resolvedQuality: selectedVariant.quality,
     resolution: `${selectedVariant.width}x${selectedVariant.height}`,
@@ -595,6 +920,253 @@ async function resolveDownloadPackage(params: {
   };
 }
 
+/* ───────────────────────── Live Arabic & Global Portal Catalog Scrapers ───────────────────────── */
+
+interface ServerMediaCard {
+  uid: string;
+  kind: 'series' | 'movie' | 'anime';
+  isFeatureFilm: boolean;
+  title: string;
+  originalTitle?: string;
+  overview: string;
+  poster: string | null;
+  backdrop: string | null;
+  year: string;
+  rating: number | null;
+  runtimeMinutes: number | null;
+  genres: string[];
+  imdbId?: string;
+  playId?: number;
+  elcinemaId?: string;
+  arabicUrl?: string;
+  regionTag: 'arabic' | 'asian' | 'turkish' | 'anime' | 'global';
+  language?: string;
+  popularity: number;
+}
+
+function parseMyseedCategoryHtml(
+  html: string,
+  kind: 'series' | 'movie',
+  regionTag: 'arabic' | 'asian' | 'turkish' | 'global',
+  genres: string[],
+  language: string
+): ServerMediaCard[] {
+  const out: ServerMediaCard[] = [];
+  const seen = new Set<string>();
+  const regex =
+    /<a[^>]+href="(https:\/\/m\.myseed\.tv\/[^"]+)"[^>]*title="([^"]+)"[\s\S]{0,650}?(?:data-src|src)="(https:\/\/m\.myseed\.tv\/wp-content\/uploads\/[^"]+)"/gi;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(html)) !== null) {
+    const url = m[1];
+    const rawTitle = m[2];
+    const poster = m[3];
+    if (url.includes('/category/') || poster.includes('150x150')) continue;
+    const { title, year } = extractArabicCleanTitle(rawTitle);
+    const dedupeKey = `${kind}:${title.toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+
+    const slugHash = crypto.createHash('md5').update(url).digest('hex').slice(0, 10);
+    out.push({
+      uid: `ar-${kind === 'movie' ? 'm' : 's'}-${slugHash}`,
+      kind,
+      isFeatureFilm: kind === 'movie',
+      title,
+      overview:
+        kind === 'movie'
+          ? `فيلم ${regionTag === 'arabic' ? 'عربي' : 'مميز'} متاح للمشاهدة والتحميل المباشر بدون إعلانات.`
+          : `مسلسل ${
+              regionTag === 'arabic' ? 'عربي' : regionTag === 'asian' ? 'آسيوي مترجم' : 'درامي'
+            } متاح بجميع حلقاته للمشاهدة والتحميل المباشر.`,
+      poster,
+      backdrop: poster,
+      year: year || '2025',
+      rating: 8.1,
+      runtimeMinutes: kind === 'movie' ? 115 : 45,
+      genres,
+      arabicUrl: url,
+      regionTag,
+      language,
+      popularity: 92 - out.length,
+    });
+    if (out.length >= 28) break;
+  }
+  return out;
+}
+
+function parseAsia2TvHtml(html: string): ServerMediaCard[] {
+  const out: ServerMediaCard[] = [];
+  const seen = new Set<string>();
+  const regex =
+    /<a[^>]+href="(https:\/\/ww1\.asia2tv\.pw\/[^"]+)"[^>]*title="([^"]+)"[\s\S]{0,650}?(?:data-src|src)="(https:\/\/ww1\.asia2tv\.pw\/wp-content\/uploads\/[^"]+)"/gi;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(html)) !== null) {
+    const url = m[1];
+    const rawTitle = decodeHtmlEntities(m[2]);
+    const poster = m[3];
+    if (url.includes('/category/') || url.includes('/genre/')) continue;
+    const arOnly = rawTitle.replace(/[A-Za-z0-9:\-'?!.,/() ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const enOnly = rawTitle.replace(/[\u0600-\u06FF]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const title = arOnly.length >= 3 ? arOnly : rawTitle;
+    if (seen.has(title.toLowerCase())) continue;
+    seen.add(title.toLowerCase());
+
+    const hash = crypto.createHash('md5').update(url).digest('hex').slice(0, 10);
+    out.push({
+      uid: `as-${hash}`,
+      kind: 'series',
+      isFeatureFilm: false,
+      title: enOnly ? `${title}` : title,
+      originalTitle: enOnly || undefined,
+      overview: 'دراما آسيوية مترجمة للعربية بدقة عالية مع خوادم مشاهدة سريعة ومتعددة.',
+      poster,
+      backdrop: poster,
+      year: '2026',
+      rating: 8.4,
+      runtimeMinutes: 60,
+      genres: ['دراما', 'آسيوي', 'رومانسية'],
+      arabicUrl: url,
+      regionTag: 'asian',
+      language: 'الكورية',
+      popularity: 90 - out.length,
+    });
+    if (out.length >= 32) break;
+  }
+  return out;
+}
+
+function parseElcinemaCards(html: string, kindHint: 'series' | 'movie' = 'series'): ServerMediaCard[] {
+  const out: ServerMediaCard[] = [];
+  const seen = new Set<string>();
+  const regex =
+    /<a[^>]+href="(\/work\/(\d+)\/)"[^>]*>\s*<img[^>]+(?:data-src|src)="(https:\/\/[^"]+)"[\s\S]{0,360}?<a[^>]+href="\1"[^>]*>([^<]+)<\/a>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = regex.exec(html)) !== null) {
+    const elcId = m[2];
+    const poster = m[3];
+    const title = decodeHtmlEntities(m[4]);
+    if (!poster || poster.includes('blank_photos') || poster.includes('_75x75_')) continue;
+    if (seen.has(elcId)) continue;
+    seen.add(elcId);
+
+    out.push({
+      uid: `elc-${elcId}`,
+      kind: kindHint,
+      isFeatureFilm: kindHint === 'movie',
+      title,
+      overview: 'عمل عربي بارز موثّق بالبوستر والبيانات الرسمية عبر دليل السينما العربية.',
+      poster,
+      backdrop: poster,
+      year: '2025',
+      rating: 8.2,
+      runtimeMinutes: kindHint === 'movie' ? 110 : 45,
+      genres: kindHint === 'movie' ? ['عربي', 'دراما', 'سينما'] : ['عربي', 'دراما', 'رمضان'],
+      elcinemaId: elcId,
+      regionTag: 'arabic',
+      language: 'العربية',
+      popularity: 95 - out.length,
+    });
+    if (out.length >= 30) break;
+  }
+  return out;
+}
+
+function parseAnime4UpHtml(html: string): ServerMediaCard[] {
+  const out: ServerMediaCard[] = [];
+  const seen = new Set<string>();
+  const cardRegex =
+    /(?:data-image|data-src|src)="(https:\/\/animee4up\.com\/wp-content\/uploads\/[^"]+)"[^>]*>[\s\S]{0,350}?<a[^>]+href="(https:\/\/animee4up\.com\/(?:anime|episode)\/[^"]+)"[^>]*?(?:aria-label|title)="([^"]+)"/gi;
+  let m: RegExpExecArray | null;
+  while ((m = cardRegex.exec(html)) !== null) {
+    const poster = m[1];
+    const url = m[2];
+    const { title } = extractArabicCleanTitle(m[3]);
+    if (!title || poster.includes('Anime4up-Icon')) continue;
+    if (seen.has(title.toLowerCase())) continue;
+    seen.add(title.toLowerCase());
+    const hash = crypto.createHash('md5').update(title).digest('hex').slice(0, 10);
+    out.push({
+      uid: `a4-${hash}`,
+      kind: 'anime',
+      isFeatureFilm: false,
+      title,
+      overview: 'أنمي حديث مترجم للعربية باحترافية وجودة عالية.',
+      poster,
+      backdrop: poster,
+      year: '2026',
+      rating: 8.5,
+      runtimeMinutes: 24,
+      genres: ['أنمي', 'أكشن', 'فانتازيا'],
+      arabicUrl: url,
+      regionTag: 'anime',
+      language: 'اليابانية',
+      popularity: 94 - out.length,
+    });
+    if (out.length >= 28) break;
+  }
+  return out;
+}
+
+async function fetchElcinemaDetail(elcId: string): Promise<{
+  title?: string;
+  overview?: string;
+  poster?: string;
+  genres: string[];
+  year?: string;
+  cast: Array<{ id: string; name: string; photo: string | null }>;
+} | null> {
+  if (!/^\d{3,10}$/.test(elcId)) return null;
+  const cacheKey = `elc_detail:${elcId}`;
+  const cached = getCached<ReturnType<typeof fetchElcinemaDetail> extends Promise<infer R> ? R : never>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const res = await fetchUpstream(`${ELCINEMA_BASE}/work/${elcId}/`, 7500);
+    if (!res.ok) return null;
+    const html = await res.text();
+    const ogTitle = html.match(/<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i)?.[1] || '';
+    const rawH1 = stripTags(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1] || '');
+    const title = rawH1.replace(/\(\d{4}\).*$/, '').trim() || ogTitle.split('-')[1]?.trim();
+    const year = (rawH1.match(/\b(19\d{2}|20[0-2]\d)\b/) || ogTitle.match(/\b(19\d{2}|20[0-2]\d)\b/))?.[1];
+    const poster = html.match(/<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i)?.[1];
+
+    // Extract synopsis paragraph
+    const cleanBody = html.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<style[\s\S]*?<\/style>/gi, '');
+    const storyMatch =
+      cleanBody.match(/<p[^>]*class="[^"]*text[^"]*"[^>]*>([\s\S]{30,800}?)<\/p>/i) ||
+      cleanBody.match(/ملخص\s+القصة[\s\S]{0,120}?<p[^>]*>([\s\S]{30,800}?)<\/p>/i);
+    const overview = storyMatch ? stripTags(storyMatch[1]) : undefined;
+
+    const genres = [...cleanBody.matchAll(/href="\/index\/genre\/[^"]+"[^>]*>([^<]+)<\/a>/gi)]
+      .map((g) => decodeHtmlEntities(g[1]))
+      .slice(0, 4);
+
+    // Extract cast portraits from elcinema person cards
+    const cast: Array<{ id: string; name: string; photo: string | null }> = [];
+    const seenPerson = new Set<string>();
+    const castRegex =
+      /href="(\/person\/(\d+)\/)"[^>]*>\s*<img[^>]+(?:data-src|src)="(https:\/\/[^"]+)"[\s\S]{0,200}?<a[^>]+href="\1"[^>]*>([^<]+)<\/a>/gi;
+    let cm: RegExpExecArray | null;
+    while ((cm = castRegex.exec(cleanBody)) !== null) {
+      const pid = cm[2];
+      const photo = cm[3].includes('blank_photos') ? null : cm[3];
+      const name = decodeHtmlEntities(cm[4]);
+      if (!name || seenPerson.has(pid)) continue;
+      seenPerson.add(pid);
+      cast.push({ id: `elc-p-${pid}`, name, photo });
+      if (cast.length >= 12) break;
+    }
+
+    const data = { title, overview, poster, genres, year, cast };
+    setCached(cacheKey, data);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/* ───────────────────────── Server Startup & Routes ───────────────────────── */
+
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
@@ -604,7 +1176,456 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Resolve a movie or TV episode into an anonymized offline-ready HLS package
+  // 1. SSRF-safe Poster/Artwork Image Proxy (solves mobile ISP / hotlink blocks on Metahub, Elcinema, etc.)
+  app.get('/api/img', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.query.u === 'string' ? req.query.u.trim() : '';
+    const parsed = isAllowedMediaUrl(rawUrl);
+    if (!parsed) {
+      res.status(403).end();
+      return;
+    }
+    try {
+      const referer =
+        parsed.hostname.includes('elcinema') ? `${ELCINEMA_BASE}/` :
+        parsed.hostname.includes('myseed') ? `${ARABSEED_BASE}/` :
+        parsed.hostname.includes('asia2tv') ? `${ASIA2TV_BASE}/` :
+        parsed.hostname.includes('animee4up') ? `${ANIME4UP_BASE}/` : undefined;
+      const upstream = await fetch(parsed.href, {
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          'User-Agent': UPSTREAM_UA,
+          ...(referer ? { Referer: referer } : {}),
+        },
+      });
+      if (!upstream.ok) {
+        res.status(upstream.status).end();
+        return;
+      }
+      const ct = upstream.headers.get('content-type') || 'image/jpeg';
+      if (!ct.startsWith('image/')) {
+        res.status(415).end();
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.setHeader('Content-Type', ct);
+      res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+      res.send(buf);
+    } catch {
+      res.status(504).end();
+    }
+  });
+
+  // 2. Reliable Server-Aggregated Movies Catalog (Cinemeta + Alt + YTS + Arabic Movies from Myseed/Elcinema)
+  app.get('/api/catalog/movies', async (_req: Request, res: Response) => {
+    const cacheKey = 'cat:movies';
+    const hit = getCached<unknown>(cacheKey, 15 * 60 * 1000);
+    if (hit) {
+      res.json(hit);
+      return;
+    }
+
+    const [cm1, cm2, yts, msMv] = await Promise.allSettled([
+      fetchUpstream(CINEMETA_MOVIES, 7000).then((r) => (r.ok ? r.json() : null)),
+      fetchUpstream(CINEMETA_MOVIES_ALT, 7000).then((r) => (r.ok ? r.json() : null)),
+      fetchUpstream(YTS_MOVIES, 7000).then((r) => (r.ok ? r.json() : null)),
+      fetchUpstream(`${ARABSEED_BASE}/category/arabic-movies/`, 8000).then((r) => (r.ok ? r.text() : '')),
+    ]);
+
+    const metasRaw: Array<{
+      id?: string;
+      imdb_id?: string;
+      moviedb_id?: number;
+      name?: string;
+      description?: string;
+      poster?: string;
+      background?: string;
+      logo?: string;
+      imdbRating?: string;
+      runtime?: string;
+      year?: string;
+      releaseInfo?: string;
+      genres?: string[];
+      popularity?: number;
+    }> = [
+      ...(cm1.status === 'fulfilled' && cm1.value?.metas ? cm1.value.metas : []),
+      ...(cm2.status === 'fulfilled' && cm2.value?.metas ? cm2.value.metas : []),
+    ];
+
+    const ytsMovies: Array<{
+      id: number;
+      imdb_code?: string;
+      title?: string;
+      year?: number;
+      rating?: number;
+      runtime?: number;
+      genres?: string[];
+      summary?: string;
+      large_cover_image?: string;
+      medium_cover_image?: string;
+      background_image_original?: string;
+    }> = yts.status === 'fulfilled' && yts.value?.data?.movies ? yts.value.data.movies : [];
+
+    const arabicMovies =
+      msMv.status === 'fulfilled' && msMv.value
+        ? parseMyseedCategoryHtml(msMv.value, 'movie', 'arabic', ['عربي', 'دراما', 'أفلام عربية'], 'العربية')
+        : [];
+
+    const payload = {
+      metas: metasRaw.slice(0, 90),
+      yts: ytsMovies,
+      arabicMovies,
+    };
+    setCached(cacheKey, payload);
+    res.json(payload);
+  });
+
+  // 3. Arabic Series & Movies Catalog (elcinema.com + ArabSeed Ramadan & Arabic Works)
+  app.get('/api/catalog/arabic', async (_req: Request, res: Response) => {
+    const cacheKey = 'cat:arabic';
+    const hit = getCached<ServerMediaCard[]>(cacheKey, 15 * 60 * 1000);
+    if (hit) {
+      res.json({ items: hit });
+      return;
+    }
+
+    const [elcHome, elcTv, msSeries, msRamadan, msMovies] = await Promise.allSettled([
+      fetchUpstream(`${ELCINEMA_BASE}/`, 8000).then((r) => (r.ok ? r.text() : '')),
+      fetchUpstream(`${ELCINEMA_BASE}/tvsummary/`, 8000).then((r) => (r.ok ? r.text() : '')),
+      fetchUpstream(`${ARABSEED_BASE}/category/arabic-series/`, 8000).then((r) => (r.ok ? r.text() : '')),
+      fetchUpstream(
+        `${ARABSEED_BASE}/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d8%b1%d9%85%d8%b6%d8%a7%d9%86/`,
+        8000
+      ).then((r) => (r.ok ? r.text() : '')),
+      fetchUpstream(`${ARABSEED_BASE}/category/arabic-movies/`, 8000).then((r) => (r.ok ? r.text() : '')),
+    ]);
+
+    const rawItems: ServerMediaCard[] = [
+      ...(msSeries.status === 'fulfilled' && msSeries.value
+        ? parseMyseedCategoryHtml(msSeries.value, 'series', 'arabic', ['مسلسلات عربية', 'دراما'], 'العربية')
+        : []),
+      ...(msRamadan.status === 'fulfilled' && msRamadan.value
+        ? parseMyseedCategoryHtml(msRamadan.value, 'series', 'arabic', ['رمضان', 'مسلسلات عربية', 'دراما'], 'العربية')
+        : []),
+      ...(msMovies.status === 'fulfilled' && msMovies.value
+        ? parseMyseedCategoryHtml(msMovies.value, 'movie', 'arabic', ['أفلام عربية', 'دراما'], 'العربية')
+        : []),
+      ...(elcHome.status === 'fulfilled' && elcHome.value
+        ? parseElcinemaCards(elcHome.value, 'series')
+        : []),
+      ...(elcTv.status === 'fulfilled' && elcTv.value
+        ? parseElcinemaCards(elcTv.value, 'series')
+        : []),
+    ];
+
+    const seen = new Set<string>();
+    const items: ServerMediaCard[] = [];
+    for (const item of rawItems) {
+      const k = `${item.kind}:${item.title.toLowerCase()}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      items.push(item);
+    }
+
+    setCached(cacheKey, items);
+    res.json({ items });
+  });
+
+  // 4. Asian & Korean & Turkish Drama Catalog (Asia2Tv + ArabSeed Korean/Turkish)
+  app.get('/api/catalog/asian', async (_req: Request, res: Response) => {
+    const cacheKey = 'cat:asian';
+    const hit = getCached<ServerMediaCard[]>(cacheKey, 15 * 60 * 1000);
+    if (hit) {
+      res.json({ items: hit });
+      return;
+    }
+
+    const [a2Kor, a2Asia, msKor, msTurk] = await Promise.allSettled([
+      fetchUpstream(`${ASIA2TV_BASE}/category/asian-drama/korean/`, 8000).then((r) => (r.ok ? r.text() : '')),
+      fetchUpstream(`${ASIA2TV_BASE}/category/asian-drama/`, 8000).then((r) => (r.ok ? r.text() : '')),
+      fetchUpstream(
+        `${ARABSEED_BASE}/category/%d9%85%d8%b3%d9%84%d8%b3%d9%84%d8%a7%d8%aa-%d9%83%d9%88%d8%b1%d9%8a%d9%87/`,
+        8000
+      ).then((r) => (r.ok ? r.text() : '')),
+      fetchUpstream(`${ARABSEED_BASE}/category/turkish-series/`, 8000).then((r) => (r.ok ? r.text() : '')),
+    ]);
+
+    const rawItems: ServerMediaCard[] = [
+      ...(a2Kor.status === 'fulfilled' && a2Kor.value ? parseAsia2TvHtml(a2Kor.value) : []),
+      ...(a2Asia.status === 'fulfilled' && a2Asia.value ? parseAsia2TvHtml(a2Asia.value) : []),
+      ...(msKor.status === 'fulfilled' && msKor.value
+        ? parseMyseedCategoryHtml(msKor.value, 'series', 'asian', ['آسيوي', 'كوري', 'دراما'], 'الكورية')
+        : []),
+      ...(msTurk.status === 'fulfilled' && msTurk.value
+        ? parseMyseedCategoryHtml(msTurk.value, 'series', 'turkish', ['تركي', 'دراما'], 'التركية')
+        : []),
+    ];
+
+    const seen = new Set<string>();
+    const items: ServerMediaCard[] = [];
+    for (const item of rawItems) {
+      const k = item.title.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      items.push(item);
+    }
+
+    setCached(cacheKey, items);
+    res.json({ items });
+  });
+
+  // 5. Arabic Anime & Modern Kitsu Mappings
+  app.get('/api/catalog/anime', async (_req: Request, res: Response) => {
+    const cacheKey = 'cat:anime';
+    const hit = getCached<unknown>(cacheKey, 15 * 60 * 1000);
+    if (hit) {
+      res.json(hit);
+      return;
+    }
+
+    const [a4Res, kitsuRes] = await Promise.allSettled([
+      fetchUpstream(`${ANIME4UP_BASE}/`, 8000).then((r) => (r.ok ? r.text() : '')),
+      fetchUpstream(KITSU_ANIME, 7000).then((r) => (r.ok ? r.json() : null)),
+    ]);
+
+    const arabicAnime =
+      a4Res.status === 'fulfilled' && a4Res.value ? parseAnime4UpHtml(a4Res.value) : [];
+    const kitsuMetas =
+      kitsuRes.status === 'fulfilled' && kitsuRes.value?.metas ? kitsuRes.value.metas : [];
+
+    const payload = { arabicAnime, kitsuMetas };
+    setCached(cacheKey, payload);
+    res.json(payload);
+  });
+
+  // 6. Arabic Portal Unified Search (elcinema.com + ArabSeed + Asia2Tv)
+  app.get('/api/search', async (req: Request, res: Response) => {
+    const rawQ = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (!rawQ || rawQ.length < 2 || rawQ.length > 80) {
+      res.json({ items: [] });
+      return;
+    }
+    const cacheKey = `search:${rawQ.toLowerCase()}`;
+    const hit = getCached<ServerMediaCard[]>(cacheKey, 10 * 60 * 1000);
+    if (hit) {
+      res.json({ items: hit });
+      return;
+    }
+
+    const encoded = encodeURIComponent(rawQ);
+    const [elcRes, msRes, a2Res] = await Promise.allSettled([
+      fetchUpstream(`${ELCINEMA_BASE}/search/?q=${encoded}`, 7000).then((r) => (r.ok ? r.text() : '')),
+      fetchUpstream(`${ARABSEED_BASE}/?s=${encoded}`, 7500).then((r) => (r.ok ? r.text() : '')),
+      fetchUpstream(`${ASIA2TV_BASE}/?s=${encoded}`, 7500).then((r) => (r.ok ? r.text() : '')),
+    ]);
+
+    const rawItems: ServerMediaCard[] = [
+      ...(msRes.status === 'fulfilled' && msRes.value
+        ? parseMyseedCategoryHtml(msRes.value, 'series', 'arabic', ['عربي', 'دراما'], 'العربية')
+        : []),
+      ...(elcRes.status === 'fulfilled' && elcRes.value
+        ? parseElcinemaCards(elcRes.value, 'series')
+        : []),
+      ...(a2Res.status === 'fulfilled' && a2Res.value ? parseAsia2TvHtml(a2Res.value) : []),
+    ];
+
+    const seen = new Set<string>();
+    const items: ServerMediaCard[] = [];
+    for (const item of rawItems) {
+      const k = item.title.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      items.push(item);
+    }
+
+    setCached(cacheKey, items);
+    res.json({ items });
+  });
+
+  // 7. Arabic / Asian / Elcinema Detail + Episodes + Stream Links
+  app.get('/api/detail/arabic', async (req: Request, res: Response) => {
+    const arabicUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const elcId = typeof req.query.elcId === 'string' ? req.query.elcId.trim() : '';
+    const titleHint = typeof req.query.title === 'string' ? req.query.title.trim() : '';
+
+    if (arabicUrl && !isAllowedMediaUrl(arabicUrl)) {
+      res.status(403).json({ error: 'FORBIDDEN_URL' });
+      return;
+    }
+
+    const episodes: Array<{
+      id: string;
+      season: number;
+      number: number;
+      title: string;
+      arabicEpisodeUrl: string;
+    }> = [];
+    let resolvedUrl = arabicUrl;
+    let resolvedElcId = elcId;
+
+    // Auto-match ArabSeed playable link when browsing an Elcinema-only card
+    if (!resolvedUrl && titleHint) {
+      try {
+        const sHtml = await fetchUpstream(`${ARABSEED_BASE}/?s=${encodeURIComponent(titleHint)}`, 7000).then((r) =>
+          r.ok ? r.text() : ''
+        );
+        const cards = parseMyseedCategoryHtml(sHtml, 'series', 'arabic', ['عربي'], 'العربية');
+        if (cards[0]?.arabicUrl) resolvedUrl = cards[0].arabicUrl;
+      } catch {
+        // ignore
+      }
+    }
+
+    // Auto-match Elcinema Arabic synopsis/cast/poster if not set
+    if (!resolvedElcId && titleHint) {
+      try {
+        const eHtml = await fetchUpstream(`${ELCINEMA_BASE}/search/?q=${encodeURIComponent(titleHint)}`, 6500).then(
+          (r) => (r.ok ? r.text() : '')
+        );
+        const match = eHtml.match(/href="\/work\/(\d+)\/"/);
+        if (match?.[1]) resolvedElcId = match[1];
+      } catch {
+        // ignore
+      }
+    }
+
+    const [elcDetail, pageHtml] = await Promise.all([
+      resolvedElcId ? fetchElcinemaDetail(resolvedElcId) : Promise.resolve(null),
+      resolvedUrl && isAllowedMediaUrl(resolvedUrl)
+        ? fetchUpstream(resolvedUrl, 8000).then((r) => (r.ok ? r.text() : '')).catch(() => '')
+        : Promise.resolve(''),
+    ]);
+
+    if (pageHtml && resolvedUrl) {
+      if (resolvedUrl.startsWith(ASIA2TV_BASE)) {
+        const epRegex = new RegExp(
+          `href="(https://ww1\\.asia2tv\\.pw/[^"]*(?:%d8%ad%d9%84%d9%82%d8%a9|episode)[^"]*)"`,
+          'gi'
+        );
+        const found = [...new Set([...pageHtml.matchAll(epRegex)].map((m) => m[1]))];
+        found.forEach((epUrl, idx) => {
+          const numMatch = decodeURIComponent(epUrl).match(/(?:الحلقة|episode)-?(\d+)/i);
+          const num = numMatch ? Number(numMatch[1]) : idx + 1;
+          episodes.push({
+            id: `as-ep-${num}-${idx}`,
+            season: 1,
+            number: num,
+            title: `الحلقة ${num}`,
+            arabicEpisodeUrl: epUrl,
+          });
+        });
+      } else if (resolvedUrl.startsWith(ARABSEED_BASE)) {
+        const epRegex = /href="(https:\/\/m\.myseed\.tv\/[^"]*(?:eps?\d+|%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-\d+)[^"]*)"/gi;
+        const found = [...new Set([...pageHtml.matchAll(epRegex)].map((m) => m[1]))];
+        found.forEach((epUrl, idx) => {
+          const decoded = decodeURIComponent(epUrl);
+          const sMatch = decoded.match(/-s(\d+)-/i);
+          const eMatch = decoded.match(/(?:eps?|الحلقة-)(\d+)/i);
+          const season = sMatch ? Number(sMatch[1]) : 1;
+          const num = eMatch ? Number(eMatch[1]) : idx + 1;
+          episodes.push({
+            id: `ar-ep-${season}-${num}-${idx}`,
+            season,
+            number: num,
+            title: `الحلقة ${num}`,
+            arabicEpisodeUrl: epUrl,
+          });
+        });
+      } else if (resolvedUrl.startsWith(ANIME4UP_BASE)) {
+        const epRegex = /href="(https:\/\/animee4up\.com\/episode\/[^"]+)"/gi;
+        const found = [...new Set([...pageHtml.matchAll(epRegex)].map((m) => m[1]))];
+        if (found.length > 0) {
+          found.slice(0, 60).forEach((epUrl, idx) => {
+            const decoded = decodeURIComponent(epUrl);
+            const numMatch = decoded.match(/(?:الحلقة-|episode-)(\d+)/i);
+            const num = numMatch ? Number(numMatch[1]) : idx + 1;
+            episodes.push({
+              id: `a4-ep-${num}-${idx}`,
+              season: 1,
+              number: num,
+              title: `الحلقة ${num}`,
+              arabicEpisodeUrl: epUrl,
+            });
+          });
+        } else {
+          episodes.push({
+            id: 'a4-ep-1',
+            season: 1,
+            number: 1,
+            title: 'الحلقة المتاحة',
+            arabicEpisodeUrl: resolvedUrl,
+          });
+        }
+      }
+    }
+
+    // Deduplicate & sort episodes
+    const epSeen = new Set<string>();
+    const uniqueEps = episodes
+      .filter((e) => {
+        const k = `${e.season}:${e.number}`;
+        if (epSeen.has(k)) return false;
+        epSeen.add(k);
+        return true;
+      })
+      .sort((a, b) => a.season - b.season || a.number - b.number);
+
+    res.json({
+      elcinema: elcDetail,
+      resolvedUrl: resolvedUrl || undefined,
+      episodes: uniqueEps,
+    });
+  });
+
+  // 8. Arabic Direct MP4 & Embed Servers Resolver
+  app.get('/api/streams/arabic', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const parsed = isAllowedMediaUrl(rawUrl);
+    if (!parsed) {
+      res.status(403).json({ error: 'FORBIDDEN_URL' });
+      return;
+    }
+    try {
+      if (parsed.href.startsWith(ARABSEED_BASE)) {
+        const { servers } = await extractMyseedDirectAndServers(parsed.href);
+        res.json({ servers });
+        return;
+      }
+      if (parsed.href.startsWith(ASIA2TV_BASE)) {
+        const servers = await extractAsia2TvServers(parsed.href);
+        res.json({ servers });
+        return;
+      }
+      res.json({ servers: [] });
+    } catch {
+      res.json({ servers: [] });
+    }
+  });
+
+  // 9. Modern Arabic & English Subtitles API (for online & offline playback, including modern Anime!)
+  app.get('/api/subtitles', async (req: Request, res: Response) => {
+    const imdbId = typeof req.query.imdbId === 'string' ? req.query.imdbId.trim() : '';
+    const isMovie = req.query.isMovie === '1' || req.query.isMovie === 'true';
+    const season = Number(req.query.season || 1) || 1;
+    const episode = Number(req.query.episode || 1) || 1;
+
+    if (!/^tt\d{4,12}$/.test(imdbId)) {
+      res.json({ subtitles: [] });
+      return;
+    }
+
+    const cacheKey = `subs:${imdbId}:${isMovie ? 'm' : `s${season}e${episode}`}`;
+    const hit = getCached<Array<{ lang: string; label: string; vtt: string }>>(cacheKey, 60 * 60 * 1000);
+    if (hit) {
+      res.json({ subtitles: hit });
+      return;
+    }
+
+    const subtitles = await fetchSubtitles(imdbId, isMovie, season, episode, []);
+    setCached(cacheKey, subtitles);
+    res.json({ subtitles });
+  });
+
+  // 10. Resolve a movie, series episode, anime, or Arabic show into an anonymized offline-ready package (HLS or Range-MP4)
   app.post('/api/media/resolve', async (req: Request, res: Response) => {
     const body = req.body as Record<string, unknown> | undefined;
     if (!body || typeof body !== 'object') {
@@ -612,7 +1633,7 @@ async function startServer() {
       return;
     }
 
-    const playId = Number(body.playId);
+    const playId = body.playId !== undefined ? Number(body.playId) : 0;
     const isMovie = Boolean(body.isMovie);
     const season = body.season !== undefined ? Number(body.season) : 1;
     const episode = body.episode !== undefined ? Number(body.episode) : 1;
@@ -621,11 +1642,13 @@ async function startServer() {
       typeof body.imdbId === 'string' && /^tt\d{4,12}$/.test(body.imdbId.trim())
         ? body.imdbId.trim()
         : undefined;
+    const arabicUrl =
+      typeof body.arabicUrl === 'string' && isAllowedMediaUrl(body.arabicUrl.trim())
+        ? body.arabicUrl.trim()
+        : undefined;
 
     if (
-      !Number.isInteger(playId) ||
-      playId <= 0 ||
-      playId > 99_999_999 ||
+      (!arabicUrl && (!Number.isInteger(playId) || playId <= 0 || playId > 99_999_999)) ||
       !Number.isInteger(season) ||
       season <= 0 ||
       season > 500 ||
@@ -640,12 +1663,13 @@ async function startServer() {
 
     try {
       const pkg = await resolveDownloadPackage({
-        playId,
+        playId: playId > 0 ? playId : undefined,
         isMovie,
         season,
         episode,
         quality: qualityRaw,
         imdbId,
+        arabicUrl,
       });
       res.json(pkg);
     } catch {
@@ -653,7 +1677,59 @@ async function startServer() {
     }
   });
 
-  // Fetch a single segment through signed prefix verification + SSRF guard
+  // 11. Fetch an MP4 Range chunk (or stream full MP4 cleanly for direct Arabic video playback & downloads)
+  app.get('/api/media/mp4', async (req: Request, res: Response) => {
+    const token = typeof req.query.t === 'string' ? req.query.t : '';
+    const verified = verifyPrefixToken(token);
+    if (!verified) {
+      res.status(403).end();
+      return;
+    }
+    const targetUrl = isAllowedMediaUrl(verified.b);
+    if (!targetUrl) {
+      res.status(403).end();
+      return;
+    }
+
+    const qStart = req.query.s !== undefined ? Number(req.query.s) : null;
+    const qEnd = req.query.e !== undefined ? Number(req.query.e) : null;
+    const clientRange = req.headers.range;
+
+    let rangeHeader: string | undefined;
+    if (qStart !== null && qEnd !== null && Number.isInteger(qStart) && Number.isInteger(qEnd) && qStart >= 0 && qEnd >= qStart) {
+      rangeHeader = `bytes=${qStart}-${qEnd}`;
+    } else if (typeof clientRange === 'string' && /^bytes=\d+-\d*$/.test(clientRange)) {
+      rangeHeader = clientRange;
+    }
+
+    try {
+      const upstream = await fetch(targetUrl.href, {
+        signal: AbortSignal.timeout(30000),
+        headers: {
+          'User-Agent': UPSTREAM_UA,
+          ...(verified.r ? { Referer: verified.r } : {}),
+          ...(rangeHeader ? { Range: rangeHeader } : {}),
+        },
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        res.status(502).end();
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      res.status(upstream.status);
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Accept-Ranges', 'bytes');
+      const cr = upstream.headers.get('content-range');
+      if (cr) res.setHeader('Content-Range', cr);
+      res.setHeader('Content-Length', String(buf.byteLength));
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.send(buf);
+    } catch {
+      res.status(504).end();
+    }
+  });
+
+  // 12. Fetch a single HLS segment through signed prefix verification + SSRF guard
   app.get('/api/media/seg', async (req: Request, res: Response) => {
     const pToken = typeof req.query.p === 'string' ? req.query.p : '';
     const relPath = typeof req.query.f === 'string' ? req.query.f : '';
@@ -664,7 +1740,6 @@ async function startServer() {
       return;
     }
 
-    // Disallow scheme overrides, protocol-relative URLs, or path traversal
     if (
       relPath.startsWith('/') ||
       relPath.startsWith('\\') ||
@@ -679,10 +1754,7 @@ async function startServer() {
     try {
       const baseParsed = new URL(verified.b);
       const joined = new URL(relPath, baseParsed);
-      if (
-        joined.origin !== baseParsed.origin ||
-        !joined.pathname.startsWith(baseParsed.pathname)
-      ) {
+      if (joined.origin !== baseParsed.origin || !joined.pathname.startsWith(baseParsed.pathname)) {
         res.status(403).end();
         return;
       }
@@ -698,7 +1770,10 @@ async function startServer() {
     }
 
     try {
-      const upstream = await fetchUpstream(targetUrl.href, 20000);
+      const upstream = await fetchUpstream(targetUrl.href, 20000, {
+        Origin: UPSTREAM_REF.slice(0, -1),
+        Referer: UPSTREAM_REF,
+      });
       if (!upstream.ok) {
         res.status(upstream.status === 404 ? 404 : 502).end();
         return;

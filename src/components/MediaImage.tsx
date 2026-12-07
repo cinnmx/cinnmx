@@ -32,9 +32,26 @@ export const MediaImage: React.FC<MediaImageProps> = ({
 }) => {
   const candidates = useMemo(() => {
     const list: string[] = [];
-    if (src && src.trim()) list.push(src.trim());
-    if (fallbackSrc && fallbackSrc.trim() && fallbackSrc.trim() !== src?.trim()) {
-      list.push(fallbackSrc.trim());
+    const addCandidate = (raw?: string | null) => {
+      const clean = raw?.trim();
+      if (!clean) return;
+      // Known hotlink-protected Arabic/cinema CDNs benefit from going directly through /api/img
+      const needsDirectProxy =
+        clean.startsWith('https://') &&
+        /(elcinema\.com|myseed\.tv|myseed\.pics|asia2tv\.pw|animee4up\.com)/i.test(clean);
+      if (needsDirectProxy) {
+        const proxied = `/api/img?u=${encodeURIComponent(clean)}`;
+        if (!list.includes(proxied)) list.push(proxied);
+      }
+      if (!list.includes(clean)) list.push(clean);
+      if (clean.startsWith('https://') && !needsDirectProxy) {
+        const proxied = `/api/img?u=${encodeURIComponent(clean)}`;
+        if (!list.includes(proxied)) list.push(proxied);
+      }
+    };
+    addCandidate(src);
+    if (fallbackSrc?.trim() !== src?.trim()) {
+      addCandidate(fallbackSrc);
     }
     return list;
   }, [src, fallbackSrc]);

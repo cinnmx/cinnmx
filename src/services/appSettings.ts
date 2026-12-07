@@ -25,6 +25,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   language: 'ar',
   preferredSourceIndex: -1,
   preferredQuality: '1080p',
+  preferredSubtitleLang: 'ar',
+  sourcePriority: 'balanced',
+  wifiOnlyDownloads: false,
   autoPlayNext: true,
   saveProgress: true,
   mobileBarEnabled: true,
@@ -54,6 +57,16 @@ export function loadSettings(): AppSettings {
         ['2160p', '1080p', '720p', '480p'].includes(parsed.preferredQuality)
           ? parsed.preferredQuality
           : '1080p',
+      preferredSubtitleLang:
+        parsed.preferredSubtitleLang === 'en' || parsed.preferredSubtitleLang === 'off'
+          ? parsed.preferredSubtitleLang
+          : 'ar',
+      sourcePriority:
+        parsed.sourcePriority === 'arabic' || parsed.sourcePriority === 'global'
+          ? parsed.sourcePriority
+          : 'balanced',
+      wifiOnlyDownloads:
+        parsed.wifiOnlyDownloads !== undefined ? Boolean(parsed.wifiOnlyDownloads) : false,
       autoPlayNext: parsed.autoPlayNext !== undefined ? Boolean(parsed.autoPlayNext) : true,
       saveProgress: parsed.saveProgress !== undefined ? Boolean(parsed.saveProgress) : true,
       mobileBarEnabled:

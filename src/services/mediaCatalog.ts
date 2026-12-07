@@ -63,7 +63,8 @@ function readSnap<T>(key: string, maxAgeMs = SNAP_TTL_MS): T | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { ts?: number; data?: T };
     if (!parsed || typeof parsed.ts !== 'number' || !parsed.data) return null;
-    if (Date.now() - parsed.ts > maxAgeMs) return null;
+    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+    if (!isOffline && Date.now() - parsed.ts > maxAgeMs) return null;
     return parsed.data;
   } catch {
     return null;
@@ -495,23 +496,183 @@ export async function fetchLatestTVMazeShows(): Promise<MediaItem[]> {
   }
 }
 
+let arabicCatalogCache: MediaItem[] | null = null;
+let asianCatalogCache: MediaItem[] | null = null;
+let arabicAnimeCache: MediaItem[] | null = null;
+
+interface YtsMovieRaw {
+  id: number;
+  imdb_code?: string;
+  title?: string;
+  year?: number;
+  rating?: number;
+  runtime?: number;
+  genres?: string[];
+  summary?: string;
+  large_cover_image?: string;
+  medium_cover_image?: string;
+  background_image_original?: string;
+}
+
+function mapYtsMovie(m: YtsMovieRaw): MediaItem {
+  const imdb = m.imdb_code && m.imdb_code.startsWith('tt') ? m.imdb_code : undefined;
+  const poster =
+    m.large_cover_image ||
+    m.medium_cover_image ||
+    (imdb ? upgradeMetahubPoster(undefined, imdb) : null);
+  const backdrop =
+    m.background_image_original ||
+    (imdb ? upgradeMetahubBackdrop(undefined, imdb) : null) ||
+    poster;
+  return {
+    uid: `mv-${imdb || `yts-${m.id}`}`,
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: m.title || 'Movie',
+    overview: stripHtml(m.summary) || 'فيلم سينمائي متاح للمشاهدة والتحميل بجودة عالية.',
+    poster,
+    backdrop,
+    logo: imdb ? `https://images.metahub.space/logo/medium/${imdb}/img` : null,
+    year: m.year ? String(m.year) : '',
+    rating: typeof m.rating === 'number' && m.rating > 0 ? m.rating : null,
+    runtimeMinutes: typeof m.runtime === 'number' && m.runtime > 0 ? m.runtime : null,
+    genres: translateGenres(m.genres ?? ['Action', 'Drama']),
+    imdbId: imdb,
+    playId: imdb ? KNOWN_PLAY_IDS[imdb] : undefined,
+    regionTag: 'global',
+    popularity: 78,
+  };
+}
+
 export async function fetchTopMovies(): Promise<MediaItem[]> {
   if (moviesCache) return moviesCache;
-  const snap = readSnap<MediaItem[]>(`${LIST_SNAP_PREFIX}movies`);
+  const snap = readSnap<MediaItem[]>(`${LIST_SNAP_PREFIX}movies_v3`);
   if (snap && snap.length > 0) {
     moviesCache = snap;
     return snap;
   }
   try {
-    const data = await fetchJson<{ metas?: CinemetaMeta[] }>(CINEMETA_TOP_MOVIES);
-    const items = (data.metas ?? [])
+    const serverRes = await fetchJson<{
+      metas?: CinemetaMeta[];
+      yts?: YtsMovieRaw[];
+      arabicMovies?: MediaItem[];
+    }>('/api/catalog/movies', undefined, 7500);
+
+    const cmItems = (serverRes.metas ?? [])
       .filter((m) => m.name && (m.imdb_id || m.id?.startsWith('tt')))
       .map(mapCinemetaMovie);
-    moviesCache = items;
-    if (items.length > 0) writeSnap(`${LIST_SNAP_PREFIX}movies`, items.slice(0, 80));
-    return items;
+    const ytsItems = (serverRes.yts ?? [])
+      .filter((m) => m.title)
+      .map(mapYtsMovie);
+    const arMovies = serverRes.arabicMovies ?? [];
+
+    const combined = dedupeByImdbOrTitle([
+      ...CURATED_FALLBACK_MOVIES,
+      ...cmItems,
+      ...ytsItems,
+      ...arMovies,
+    ]);
+    moviesCache = combined;
+    if (combined.length > 0) writeSnap(`${LIST_SNAP_PREFIX}movies_v3`, combined.slice(0, 120));
+    return combined;
   } catch {
-    return CURATED_FALLBACK_MOVIES;
+    try {
+      const data = await fetchJson<{ metas?: CinemetaMeta[] }>(CINEMETA_TOP_MOVIES);
+      const items = dedupeByImdbOrTitle([
+        ...CURATED_FALLBACK_MOVIES,
+        ...(data.metas ?? [])
+          .filter((m) => m.name && (m.imdb_id || m.id?.startsWith('tt')))
+          .map(mapCinemetaMovie),
+      ]);
+      moviesCache = items;
+      if (items.length > 0) writeSnap(`${LIST_SNAP_PREFIX}movies_v3`, items.slice(0, 100));
+      return items;
+    } catch {
+      return CURATED_FALLBACK_MOVIES;
+    }
+  }
+}
+
+export async function fetchArabicCatalog(): Promise<MediaItem[]> {
+  if (arabicCatalogCache) return arabicCatalogCache;
+  const snap = readSnap<MediaItem[]>(`${LIST_SNAP_PREFIX}arabic_v1`);
+  if (snap && snap.length > 0) {
+    arabicCatalogCache = snap;
+    return snap;
+  }
+  try {
+    const res = await fetchJson<{ items?: MediaItem[] }>('/api/catalog/arabic', undefined, 8000);
+    const list = (res.items ?? []).map((item) => ({
+      ...item,
+      regionTag: item.regionTag ?? ('arabic' as const),
+    }));
+    arabicCatalogCache = list;
+    if (list.length > 0) writeSnap(`${LIST_SNAP_PREFIX}arabic_v1`, list.slice(0, 80));
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAsianCatalog(): Promise<MediaItem[]> {
+  if (asianCatalogCache) return asianCatalogCache;
+  const snap = readSnap<MediaItem[]>(`${LIST_SNAP_PREFIX}asian_v1`);
+  if (snap && snap.length > 0) {
+    asianCatalogCache = snap;
+    return snap;
+  }
+  try {
+    const res = await fetchJson<{ items?: MediaItem[] }>('/api/catalog/asian', undefined, 8000);
+    const list = (res.items ?? []).map((item) => ({
+      ...item,
+      regionTag: item.regionTag ?? ('asian' as const),
+    }));
+    asianCatalogCache = list;
+    if (list.length > 0) writeSnap(`${LIST_SNAP_PREFIX}asian_v1`, list.slice(0, 80));
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchArabicAnimeSupplement(): Promise<MediaItem[]> {
+  if (arabicAnimeCache) return arabicAnimeCache;
+  const snap = readSnap<MediaItem[]>(`${LIST_SNAP_PREFIX}ar_anime_v1`);
+  if (snap && snap.length > 0) {
+    arabicAnimeCache = snap;
+    return snap;
+  }
+  try {
+    const res = await fetchJson<{
+      arabicAnime?: MediaItem[];
+      kitsuMetas?: CinemetaMeta[];
+    }>('/api/catalog/anime', undefined, 8000);
+    const kitsuItems: MediaItem[] = (res.kitsuMetas ?? [])
+      .filter((k) => k.name)
+      .slice(0, 20)
+      .map((k) => ({
+        uid: `kit-${k.id}`,
+        kind: 'anime',
+        isFeatureFilm: false,
+        title: k.name,
+        overview: stripHtml(k.description) || 'عمل أنمي حديث مترجم متاح للمشاهدة.',
+        poster: k.poster || null,
+        backdrop: k.background || k.poster || null,
+        year: (k.year || k.releaseInfo || '2025').slice(0, 4),
+        rating: k.imdbRating ? parseFloat(k.imdbRating) || 8.0 : 8.0,
+        runtimeMinutes: 24,
+        genres: translateGenres(k.genres ?? ['Anime', 'Action']),
+        imdbId: k.imdb_id || (k.id?.startsWith('tt') ? k.id : undefined),
+        regionTag: 'anime',
+        language: 'اليابانية',
+        popularity: 85,
+      }));
+    const list = [...(res.arabicAnime ?? []), ...kitsuItems];
+    arabicAnimeCache = list;
+    if (list.length > 0) writeSnap(`${LIST_SNAP_PREFIX}ar_anime_v1`, list.slice(0, 60));
+    return list;
+  } catch {
+    return [];
   }
 }
 
@@ -594,6 +755,8 @@ export interface HomeCatalogData {
   heroItems: MediaItem[];
   trendingNow: MediaItem[];
   topTen: MediaItem[];
+  arabicWorks: MediaItem[];
+  asianDramas: MediaItem[];
   featuredSeries: MediaItem[];
   latestMovies: MediaItem[];
   spotlightItem: MediaItem | null;
@@ -616,7 +779,11 @@ function recencyWeight(item: MediaItem): number {
 export function getInstantHomeCatalog(): HomeCatalogData {
   const snap = readSnap<HomeCatalogData>(HOME_SNAP_KEY, 24 * 60 * 60 * 1000);
   if (snap && snap.heroItems && snap.heroItems.length > 0) {
-    return snap;
+    return {
+      ...snap,
+      arabicWorks: snap.arabicWorks ?? [],
+      asianDramas: snap.asianDramas ?? [],
+    };
   }
 
   const series = CURATED_LATEST_SERIES;
@@ -635,6 +802,8 @@ export function getInstantHomeCatalog(): HomeCatalogData {
     heroItems,
     trendingNow,
     topTen,
+    arabicWorks: [],
+    asianDramas: [],
     featuredSeries: series,
     latestMovies: movies,
     spotlightItem: series[3] ?? series[0] ?? movies[0] ?? null,
@@ -651,13 +820,16 @@ export async function loadHomeCatalog(): Promise<HomeCatalogData> {
   if (homeCatalogInFlight) return homeCatalogInFlight;
 
   homeCatalogInFlight = (async () => {
-    // Skip heavy 1MB TVMaze /shows?page=0 payload on Home boot for instant responsiveness
-    const [latestTv, topMovies, topSeries, animeTrending] = await Promise.allSettled([
-      fetchLatestTVMazeShows(),
-      fetchTopMovies(),
-      fetchTrendingSeries(),
-      fetchAnimeCatalog('TRENDING_DESC', 24),
-    ]);
+    const [latestTv, topMovies, topSeries, animeTrending, arabicRes, asianRes, arabicAnimeRes] =
+      await Promise.allSettled([
+        fetchLatestTVMazeShows(),
+        fetchTopMovies(),
+        fetchTrendingSeries(),
+        fetchAnimeCatalog('TRENDING_DESC', 24),
+        fetchArabicCatalog(),
+        fetchAsianCatalog(),
+        fetchArabicAnimeSupplement(),
+      ]);
 
     const liveRecentSeries = latestTv.status === 'fulfilled' ? latestTv.value : [];
     const moviesRaw =
@@ -665,7 +837,10 @@ export async function loadHomeCatalog(): Promise<HomeCatalogData> {
         ? topMovies.value
         : CURATED_FALLBACK_MOVIES;
     const hotSeriesRaw = topSeries.status === 'fulfilled' ? topSeries.value : [];
-    const anime = animeTrending.status === 'fulfilled' ? animeTrending.value : [];
+    const animeAniList = animeTrending.status === 'fulfilled' ? animeTrending.value : [];
+    const animeExtra = arabicAnimeRes.status === 'fulfilled' ? arabicAnimeRes.value : [];
+    const arabicWorks = arabicRes.status === 'fulfilled' ? arabicRes.value : [];
+    const asianDramas = asianRes.status === 'fulfilled' ? asianRes.value : [];
 
     // Prioritize newest 2023–2026 flagship movies & series first
     const movies = dedupeByImdbOrTitle([...CURATED_FALLBACK_MOVIES.slice(0, 3), ...moviesRaw]).sort(
@@ -738,7 +913,7 @@ export async function loadHomeCatalog(): Promise<HomeCatalogData> {
       .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
       .slice(0, 20);
 
-    const latestMovies = movies.slice(0, 20);
+    const latestMovies = movies.slice(0, 22);
     const acclaimedMovies = [...moviesRaw, ...CURATED_FALLBACK_MOVIES]
       .filter((m) => (m.rating ?? 0) >= 7.6)
       .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
@@ -751,23 +926,29 @@ export async function loadHomeCatalog(): Promise<HomeCatalogData> {
       movies.find((m) => !heroIds.has(m.uid) && (m.rating ?? 0) >= 7.8 && m.imdbId) ||
       CURATED_FALLBACK_MOVIES[0];
 
+    const mergedAnime = dedupeByImdbOrTitle([...animeAniList, ...animeExtra]);
+
     const allPool = dedupeByImdbOrTitle([
       ...heroItems,
+      ...arabicWorks,
+      ...asianDramas,
       ...CURATED_LATEST_SERIES,
       ...liveRecentSeries,
       ...hotSeriesRaw,
       ...movies,
-      ...anime,
+      ...mergedAnime,
     ]);
 
     const result: HomeCatalogData = {
       heroItems,
       trendingNow: trendingNow.length > 0 ? trendingNow : featuredSeries.slice(0, 14),
       topTen: topTen.length > 0 ? topTen : featuredSeries.slice(0, 10),
+      arabicWorks: arabicWorks.slice(0, 24),
+      asianDramas: asianDramas.slice(0, 24),
       featuredSeries: featuredSeries.length > 0 ? featuredSeries : hotSeriesRaw.slice(0, 20),
       latestMovies,
       spotlightItem,
-      animeSpotlight: anime.slice(0, 18),
+      animeSpotlight: mergedAnime.slice(0, 20),
       topRatedSeries: topRatedSeries.length > 0 ? topRatedSeries : hotSeriesRaw.slice(0, 18),
       acclaimedMovies: uniqueAcclaimed.length > 0 ? uniqueAcclaimed : CURATED_FALLBACK_MOVIES,
       allPool,
@@ -829,7 +1010,8 @@ export async function searchAllCatalogs(rawQuery: string): Promise<MediaItem[]> 
     }
   `;
 
-  const [tvRes, movieRes, animeRes] = await Promise.allSettled([
+  const [arSearchRes, tvRes, movieRes, animeRes] = await Promise.allSettled([
+    fetchJson<{ items?: MediaItem[] }>(`/api/search?q=${encodeURIComponent(rawQuery)}`, undefined, 6500),
     fetchJson<Array<{ score: number; show: TVMazeShow }>>(`${TVMAZE_BASE}/search/shows?q=${encoded}`),
     fetchJson<{ metas?: CinemetaMeta[] }>(
       `${CINEMETA_BASE}/catalog/movie/top/search=${encoded}.json`
@@ -840,6 +1022,9 @@ export async function searchAllCatalogs(rawQuery: string): Promise<MediaItem[]> 
       body: JSON.stringify({ query: animeQuery, variables: { search: query } }),
     }),
   ]);
+
+  const arabicResults =
+    arSearchRes.status === 'fulfilled' ? (arSearchRes.value.items ?? []).slice(0, 18) : [];
 
   const movies =
     movieRes.status === 'fulfilled'
@@ -863,9 +1048,12 @@ export async function searchAllCatalogs(rawQuery: string): Promise<MediaItem[]> 
       ? (animeRes.value.data?.Page?.media ?? []).map(mapAniListMedia)
       : [];
 
-  // Interleave prioritizing exact/prefix matches first
+  // Interleave prioritizing exact/prefix matches first, keeping Arabic results prominent for Arabic queries
+  const isArabicQuery = /[\u0600-\u06FF]/.test(rawQuery);
   const lowerQ = query.toLowerCase();
-  const combined = dedupeByImdbOrTitle([...movies, ...shows, ...anime]);
+  const combined = dedupeByImdbOrTitle(
+    isArabicQuery ? [...arabicResults, ...movies, ...shows, ...anime] : [...movies, ...shows, ...anime, ...arabicResults]
+  );
   combined.sort((a, b) => {
     const aExact = a.title.toLowerCase() === lowerQ ? 3 : a.title.toLowerCase().startsWith(lowerQ) ? 2 : 0;
     const bExact = b.title.toLowerCase() === lowerQ ? 3 : b.title.toLowerCase().startsWith(lowerQ) ? 2 : 0;
@@ -910,7 +1098,19 @@ export async function fetchMediaDetail(
   const exec = (async () => {
     let detail: MediaDetail;
 
-    if (item.kind === 'movie') {
+    const isArabicOrAsian =
+      Boolean(item.arabicUrl || item.elcinemaId) ||
+      item.regionTag === 'arabic' ||
+      item.regionTag === 'asian' ||
+      item.regionTag === 'turkish' ||
+      item.uid.startsWith('elc-') ||
+      item.uid.startsWith('ar-') ||
+      item.uid.startsWith('as-') ||
+      item.uid.startsWith('a4-');
+
+    if (isArabicOrAsian) {
+      detail = await loadArabicOrAsianDetail(item);
+    } else if (item.kind === 'movie') {
       detail = await loadMovieDetail(item);
     } else if (item.kind === 'anime' && item.anilistId) {
       detail = await loadAnimeDetail(item);
@@ -1311,13 +1511,89 @@ async function loadAnimeDetail(item: MediaItem): Promise<MediaDetail> {
   };
 }
 
+async function loadArabicOrAsianDetail(item: MediaItem): Promise<MediaDetail> {
+  const qs = new URLSearchParams();
+  if (item.arabicUrl) qs.set('url', item.arabicUrl);
+  if (item.elcinemaId) qs.set('elcId', item.elcinemaId);
+  if (item.title) qs.set('title', item.title);
+
+  try {
+    const res = await fetchJson<{
+      elcinema?: {
+        title?: string;
+        overview?: string;
+        poster?: string;
+        genres?: string[];
+        year?: string;
+        cast?: CastMember[];
+      } | null;
+      resolvedUrl?: string;
+      episodes?: Array<{
+        id: string;
+        season: number;
+        number: number;
+        title: string;
+        arabicEpisodeUrl: string;
+      }>;
+    }>(`/api/detail/arabic?${qs.toString()}`, undefined, 9000);
+
+    const elc = res.elcinema;
+    const poster = elc?.poster || item.poster;
+    const backdrop = item.backdrop || elc?.poster || item.poster;
+    const epItems: EpisodeItem[] = (res.episodes ?? []).map((ep) => ({
+      id: ep.id,
+      season: ep.season,
+      number: ep.number,
+      title: ep.title,
+      overview: '',
+      still: backdrop,
+      runtimeMinutes: item.runtimeMinutes || 45,
+      arabicEpisodeUrl: ep.arabicEpisodeUrl,
+    }));
+
+    return {
+      ...item,
+      title: elc?.title || item.title,
+      overview: elc?.overview || item.overview,
+      poster,
+      backdrop,
+      year: elc?.year || item.year,
+      genres: elc?.genres && elc.genres.length > 0 ? elc.genres : item.genres,
+      arabicUrl: res.resolvedUrl || item.arabicUrl,
+      seasons: item.isFeatureFilm ? [] : groupEpisodesBySeason(epItems),
+      cast: elc?.cast ?? [],
+      directors: [],
+      country: item.regionTag === 'asian' ? 'كوريا / آسيا' : 'العالم العربي',
+      premiered: elc?.year || item.year,
+      related: [],
+    };
+  } catch {
+    return {
+      ...item,
+      seasons: [],
+      cast: [],
+      directors: [],
+      related: [],
+    };
+  }
+}
+
 /* ───────────────────────── Silent ID Resolver ───────────────────────── */
 
 export async function resolvePlayableTarget(
   item: MediaItem
-): Promise<{ playId: number; isMovie: boolean } | null> {
+): Promise<{ playId: number; isMovie: boolean; imdbId?: string; arabicUrl?: string } | null> {
+  if (item.arabicUrl) {
+    return {
+      playId: item.playId || 0,
+      isMovie: item.isFeatureFilm,
+      imdbId: item.imdbId,
+      arabicUrl: item.arabicUrl,
+    };
+  }
+
   if (typeof item.playId === 'number' && item.playId > 0) {
-    return { playId: item.playId, isMovie: item.isFeatureFilm };
+    return { playId: item.playId, isMovie: item.isFeatureFilm, imdbId: item.imdbId };
   }
 
   const cache = readIdCache();
@@ -1325,17 +1601,21 @@ export async function resolvePlayableTarget(
   // 1. Anime via AniZip
   if (item.anilistId) {
     const hit = cache.anilist[String(item.anilistId)];
-    if (hit) return { playId: hit.id, isMovie: hit.isMovie };
+    if (hit) {
+      return { playId: hit.id, isMovie: hit.isMovie, imdbId: item.imdbId };
+    }
     try {
       const zip = await fetchJson<{
         mappings?: { themoviedb_id?: number; type?: string; imdb_id?: string };
       }>(`${ANIZIP_URL}?anilist_id=${item.anilistId}`);
       const id = zip.mappings?.themoviedb_id;
+      const zipImdb = zip.mappings?.imdb_id || item.imdbId;
       if (typeof id === 'number' && id > 0) {
         const isMovie = item.isFeatureFilm || zip.mappings?.type === 'MOVIE';
         cache.anilist[String(item.anilistId)] = { id, isMovie };
+        if (zipImdb) cache.imdb[zipImdb] = id;
         writeIdCache(cache);
-        return { playId: id, isMovie };
+        return { playId: id, isMovie, imdbId: zipImdb };
       }
     } catch {
       // continue to fallback
@@ -1357,12 +1637,12 @@ export async function resolvePlayableTarget(
 
   // 3. Static instant lookup
   if (KNOWN_PLAY_IDS[imdbId]) {
-    return { playId: KNOWN_PLAY_IDS[imdbId], isMovie: item.isFeatureFilm };
+    return { playId: KNOWN_PLAY_IDS[imdbId], isMovie: item.isFeatureFilm, imdbId };
   }
 
   // 4. Local cache
   if (cache.imdb[imdbId]) {
-    return { playId: cache.imdb[imdbId], isMovie: item.isFeatureFilm };
+    return { playId: cache.imdb[imdbId], isMovie: item.isFeatureFilm, imdbId };
   }
 
   // 5. Cinemeta meta lookup (fast CDN, CORS *)
@@ -1375,7 +1655,7 @@ export async function resolvePlayableTarget(
     if (typeof id === 'number' && id > 0) {
       cache.imdb[imdbId] = id;
       writeIdCache(cache);
-      return { playId: id, isMovie: item.isFeatureFilm };
+      return { playId: id, isMovie: item.isFeatureFilm, imdbId };
     }
   } catch {
     // continue to Wikidata SPARQL
@@ -1394,7 +1674,7 @@ export async function resolvePlayableTarget(
     if (Number.isFinite(parsed) && parsed > 0) {
       cache.imdb[imdbId] = parsed;
       writeIdCache(cache);
-      return { playId: parsed, isMovie: item.isFeatureFilm };
+      return { playId: parsed, isMovie: item.isFeatureFilm, imdbId };
     }
   } catch {
     // ignore
@@ -1413,6 +1693,39 @@ export async function fetchMediaByUid(uid: string): Promise<MediaItem | null> {
     (item) => item.uid === clean
   );
   if (curatedHit) return curatedHit;
+
+  const homeSnap = readSnap<HomeCatalogData>(HOME_SNAP_KEY, Infinity);
+  const poolHit = homeSnap?.allPool?.find((i) => i.uid === clean);
+  if (poolHit) return poolHit;
+
+  if (clean.startsWith('elc-')) {
+    const elcId = clean.slice(4);
+    try {
+      const detail = await fetchJson<{
+        elcinema?: { title?: string; overview?: string; poster?: string; genres?: string[]; year?: string };
+      }>(`/api/detail/arabic?elcId=${encodeURIComponent(elcId)}`);
+      if (detail.elcinema?.title) {
+        return {
+          uid: clean,
+          kind: 'series',
+          isFeatureFilm: false,
+          title: detail.elcinema.title,
+          overview: detail.elcinema.overview || '',
+          poster: detail.elcinema.poster || null,
+          backdrop: detail.elcinema.poster || null,
+          year: detail.elcinema.year || '2025',
+          rating: 8.2,
+          runtimeMinutes: 45,
+          genres: detail.elcinema.genres ?? ['دراما', 'عربي'],
+          elcinemaId: elcId,
+          regionTag: 'arabic',
+          language: 'العربية',
+        };
+      }
+    } catch {
+      return null;
+    }
+  }
 
   if (clean.startsWith('tv-')) {
     const id = parseInt(clean.slice(3), 10);

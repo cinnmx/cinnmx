@@ -34,6 +34,16 @@ export interface UIStrings {
     latestMoviesSubtitle: string;
     animeSpotlight: string;
     animeSubtitle: string;
+    arabicWorks: string;
+    arabicWorksSub: string;
+    asianDramas: string;
+    asianDramasSub: string;
+    portalAll: string;
+    portalArabic: string;
+    portalAsian: string;
+    portalGlobal: string;
+    portalMovies: string;
+    portalAnime: string;
     browseGenres: string;
     topRatedSeries: string;
     acclaimedMovies: string;
@@ -126,6 +136,13 @@ export interface UIStrings {
     failed: string;
     storageUsed: string;
     alreadySaved: string;
+    backToLibrary: string;
+    seriesEpisodesCount: string;
+    seasonCount: string;
+    deleteSeries: string;
+    quotaError: string;
+    readyCount: string;
+    downloadingCount: string;
   };
   player: {
     back: string;
@@ -148,6 +165,11 @@ export interface UIStrings {
   settings: {
     title: string;
     subtitle: string;
+    tabGeneral: string;
+    tabPlayer: string;
+    tabDownloads: string;
+    tabAppearance: string;
+    tabData: string;
     languageSection: string;
     languageDesc: string;
     arabicLabel: string;
@@ -156,6 +178,19 @@ export interface UIStrings {
     sourcesDesc: string;
     defaultServer: string;
     defaultQuality: string;
+    defaultSubtitles: string;
+    subtitlesAr: string;
+    subtitlesEn: string;
+    subtitlesOff: string;
+    sourcePriority: string;
+    priorityBalanced: string;
+    priorityArabic: string;
+    priorityGlobal: string;
+    wifiOnlyDownloads: string;
+    wifiOnlyDesc: string;
+    storageSection: string;
+    storagePersisted: string;
+    storageTransient: string;
     autoPlayNext: string;
     autoPlayNextDesc: string;
     saveProgress: string;
@@ -184,6 +219,9 @@ export interface UIStrings {
     clearDownloads: string;
     resetSettings: string;
     exportBackup: string;
+    importBackup: string;
+    importSuccess: string;
+    importFailed: string;
     savedToast: string;
   };
   pwa: {
@@ -268,7 +306,17 @@ const AR: UIStrings = {
     latestMovies: 'أحدث الأفلام',
     latestMoviesSubtitle: 'أبرز الأفلام السينمائية الحديثة',
     animeSpotlight: 'عالم الأنمي',
-    animeSubtitle: 'أقوى مواسم الأنمي الحالية والأعلى تقييماً',
+    animeSubtitle: 'أقوى مواسم الأنمي الحالية وترجمة عربية احترافية حديثة',
+    arabicWorks: 'المسلسلات والأفلام العربية',
+    arabicWorksSub: 'أحدث مسلسلات رمضان والدراما العربية ببوستراتها ومعلوماتها الكاملة',
+    asianDramas: 'الدراما الآسيوية والكورية',
+    asianDramasSub: 'أحدث المسلسلات الكورية واليابانية والصينية والتركية مترجمة للعربية',
+    portalAll: 'الكل',
+    portalArabic: 'عربي ورمضان',
+    portalAsian: 'آسيوي وكوري',
+    portalGlobal: 'عالمي',
+    portalMovies: 'أفلام',
+    portalAnime: 'أنمي',
     browseGenres: 'تصفّح حسب التصنيف',
     topRatedSeries: 'مسلسلات بتقييمات استثنائية',
     acclaimedMovies: 'أفلام لا تُفوّت',
@@ -361,6 +409,13 @@ const AR: UIStrings = {
     failed: 'تعذر التنزيل',
     storageUsed: 'المساحة المستخدمة',
     alreadySaved: 'محفوظ ومجهّز للمشاهدة بدون نت',
+    backToLibrary: 'العودة إلى مكتبة التنزيلات',
+    seriesEpisodesCount: 'حلقة محفوظة',
+    seasonCount: 'مواسم',
+    deleteSeries: 'حذف المسلسل بالكامل',
+    quotaError: 'المساحة المتاحة على الجهاز غير كافية، احذف بعض التنزيلات القديمة ثم أعد المحاولة.',
+    readyCount: 'جاهز للمشاهدة',
+    downloadingCount: 'قيد التحميل',
   },
   player: {
     back: 'رجوع',
@@ -381,16 +436,34 @@ const AR: UIStrings = {
     speed: 'السرعة',
   },
   settings: {
-    title: 'الإعدادات والتخصيص',
-    subtitle: 'تحكّم في اللغة، خوادم التشغيل، جودة التحميل، وأزرار الشريط السفلي للهاتف.',
+    title: 'مركز الإعدادات والتخصيص',
+    subtitle: 'لوحة تحكم متكاملة للغة، المصادر العربية والعالمية، التخزين بدون نت، وتخصيص شريط الهاتف.',
+    tabGeneral: 'العامة واللغة',
+    tabPlayer: 'المشغّل والمصادر',
+    tabDownloads: 'التحميل والتخزين',
+    tabAppearance: 'المظهر وشريط الهاتف',
+    tabData: 'التطبيق والبيانات',
     languageSection: 'لغة الواجهة والاتجاه',
     languageDesc: 'تبديل لغة التطبيق بالكامل بين العربية (RTL) والإنجليزية (LTR).',
     arabicLabel: 'العربية',
     englishLabel: 'English',
-    sourcesSection: 'خوادم البث وجودة التحميل',
-    sourcesDesc: 'اختر الخادم الافتراضي وتفضيلات التشغيل والتحميل بدون إظهار بيانات تقنية.',
+    sourcesSection: 'خوادم البث والترجمة والمصادر',
+    sourcesDesc: 'تفضيلات البث والترجمة التلقائية للأنمي والأفلام وأولوية المصادر.',
     defaultServer: 'خادم البث الافتراضي',
     defaultQuality: 'جودة التحميل المفضلة',
+    defaultSubtitles: 'لغة الترجمة الافتراضية',
+    subtitlesAr: 'العربية (تلقائي)',
+    subtitlesEn: 'English',
+    subtitlesOff: 'بدون ترجمة',
+    sourcePriority: 'أولوية المصادر في التصفح',
+    priorityBalanced: 'متوازن (عربي + عالمي)',
+    priorityArabic: 'الأعمال العربية والآسيوية أولاً',
+    priorityGlobal: 'الإنتاجات العالمية أولاً',
+    wifiOnlyDownloads: 'التحميل عبر Wi-Fi فقط',
+    wifiOnlyDesc: 'منع استهلاك بيانات الجوال عند تنزيل مواسم كاملة.',
+    storageSection: 'مساحة التخزين للمشاهدة بدون نت',
+    storagePersisted: 'التخزين الدائم مفعّل على جهازك لحماية التحميلات',
+    storageTransient: 'تخزين مؤقت — يُنصح بتثبيت التطبيق للحفاظ على التحميلات',
     autoPlayNext: 'الانتقال التلقائي للحلقة التالية',
     autoPlayNextDesc: 'تفعيل زر وإمكانية التبديل السريع بين الحلقات.',
     saveProgress: 'حفظ سجل المشاهدة محلياً',
@@ -411,7 +484,7 @@ const AR: UIStrings = {
     showRatings: 'إظهار التقييمات على البطاقات',
     pwaSection: 'تثبيت التطبيق (PWA)',
     pwaInstalled: 'التطبيق مثبّت ويعمل بوضع التطبيق المستقل.',
-    pwaReady: 'يمكنك تثبيت سينما+ على هاتفك للوصول الفوري وملء الشاشة.',
+    pwaReady: 'يمكنك تثبيت التطبيق على هاتفك للوصول الفوري والتشغيل بدون إنترنت.',
     pwaInstallBtn: 'تثبيت التطبيق الآن',
     pwaIOSHint: 'على الآيفون: اضغط زر المشاركة في Safari ثم اختر «إضافة إلى الشاشة الرئيسية».',
     dataSection: 'البيانات والنسخ الاحتياطي',
@@ -419,6 +492,9 @@ const AR: UIStrings = {
     clearDownloads: 'مسح سجل التحميلات',
     resetSettings: 'استعادة الإعدادات الافتراضية',
     exportBackup: 'تصدير نسخة احتياطية (JSON)',
+    importBackup: 'استيراد نسخة احتياطية',
+    importSuccess: 'تم استيراد النسخة الاحتياطية بنجاح',
+    importFailed: 'ملف النسخة الاحتياطية غير صالح',
     savedToast: 'تم حفظ الإعدادات',
   },
   pwa: {
@@ -503,7 +579,17 @@ const EN: UIStrings = {
     latestMovies: 'Latest Movies',
     latestMoviesSubtitle: 'Newest cinema highlights ready to stream',
     animeSpotlight: 'Anime Spotlight',
-    animeSubtitle: 'Top trending and acclaimed anime seasons',
+    animeSubtitle: 'Top trending seasons with modern Arabic & English subtitles',
+    arabicWorks: 'Arabic Series & Ramadan',
+    arabicWorksSub: 'Newest Arabic series & films enriched with official posters and cast',
+    asianDramas: 'Asian & Korean Dramas',
+    asianDramasSub: 'Latest Korean, Japanese, Chinese & Turkish series with Arabic subs',
+    portalAll: 'All',
+    portalArabic: 'Arabic & Ramadan',
+    portalAsian: 'Asian & K-Drama',
+    portalGlobal: 'Global',
+    portalMovies: 'Movies',
+    portalAnime: 'Anime',
     browseGenres: 'Browse by Genre',
     topRatedSeries: 'Critically Acclaimed Series',
     acclaimedMovies: 'Essential Cinema',
@@ -596,6 +682,13 @@ const EN: UIStrings = {
     failed: 'Download failed',
     storageUsed: 'Storage Used',
     alreadySaved: 'Saved and ready to play offline',
+    backToLibrary: 'Back to Downloads Library',
+    seriesEpisodesCount: 'episodes saved',
+    seasonCount: 'seasons',
+    deleteSeries: 'Delete Full Series',
+    quotaError: 'Device storage full. Delete some downloads and retry.',
+    readyCount: 'Ready Offline',
+    downloadingCount: 'Downloading',
   },
   player: {
     back: 'Back',
@@ -616,16 +709,34 @@ const EN: UIStrings = {
     speed: 'Speed',
   },
   settings: {
-    title: 'Settings & Preferences',
-    subtitle: 'Customize language, playback servers, download quality, and your mobile bottom bar.',
+    title: 'Settings & Workspace',
+    subtitle: 'Full SaaS control center for language, Arabic & global catalogs, offline storage, and mobile dock.',
+    tabGeneral: 'General & Language',
+    tabPlayer: 'Player & Sources',
+    tabDownloads: 'Downloads & Storage',
+    tabAppearance: 'Appearance & Dock',
+    tabData: 'App & Backup',
     languageSection: 'Language & Layout Direction',
     languageDesc: 'Switch interface language between Arabic (RTL) and English (LTR).',
     arabicLabel: 'العربية',
     englishLabel: 'English',
-    sourcesSection: 'Servers & Download Preferences',
-    sourcesDesc: 'Configure your preferred default server and quality without technical clutter.',
+    sourcesSection: 'Servers, Subtitles & Catalog Priority',
+    sourcesDesc: 'Configure default server, anime/movie subtitle language, and source priority.',
     defaultServer: 'Default Stream Server',
     defaultQuality: 'Preferred Download Quality',
+    defaultSubtitles: 'Default Subtitle Language',
+    subtitlesAr: 'Arabic (Auto)',
+    subtitlesEn: 'English',
+    subtitlesOff: 'Off',
+    sourcePriority: 'Home Catalog Priority',
+    priorityBalanced: 'Balanced (Arabic + Global)',
+    priorityArabic: 'Arabic & Asian First',
+    priorityGlobal: 'Global Hits First',
+    wifiOnlyDownloads: 'Download on Wi-Fi Only',
+    wifiOnlyDesc: 'Prevent cellular data usage when downloading full seasons.',
+    storageSection: 'Offline Storage Quota',
+    storagePersisted: 'Persistent storage granted — downloads protected by browser',
+    storageTransient: 'Temporary quota — install app to protect saved videos',
     autoPlayNext: 'Quick Episode Transitions',
     autoPlayNextDesc: 'Enable seamless next/previous episode controls in player.',
     saveProgress: 'Save Watch Progress Locally',
@@ -646,14 +757,17 @@ const EN: UIStrings = {
     showRatings: 'Show Rating Scores on Cards',
     pwaSection: 'Install App (PWA)',
     pwaInstalled: 'Installed and running in standalone app mode.',
-    pwaReady: 'Install Cinezo+ on your device for instant fullscreen access.',
+    pwaReady: 'Install on your device for instant fullscreen access and offline viewing.',
     pwaInstallBtn: 'Install App Now',
     pwaIOSHint: 'On iPhone: tap Share in Safari, then choose "Add to Home Screen".',
-    dataSection: 'Library & Data',
+    dataSection: 'Library & Data Backup',
     clearHistory: 'Clear Watch History',
     clearDownloads: 'Clear Download History',
     resetSettings: 'Reset Settings to Default',
     exportBackup: 'Export Library Backup (JSON)',
+    importBackup: 'Import Backup (JSON)',
+    importSuccess: 'Backup imported successfully',
+    importFailed: 'Invalid backup file',
     savedToast: 'Settings saved',
   },
   pwa: {

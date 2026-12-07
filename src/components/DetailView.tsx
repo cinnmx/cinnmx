@@ -59,7 +59,8 @@ interface DetailViewProps {
     episode?: number,
     episodeTitle?: string,
     seasons?: SeasonGroup[],
-    offlineDownloadId?: string
+    offlineDownloadId?: string,
+    arabicEpisodeUrl?: string
   ) => void;
   onDownload: (
     item: MediaItem,
@@ -208,13 +209,21 @@ export const DetailView: React.FC<DetailViewProps> = ({
       forceOffline || (typeof navigator !== 'undefined' && !navigator.onLine);
     const offlineId = useOffline ? primaryOfflineRecord?.id : undefined;
     if (current.isFeatureFilm) {
-      onPlay(current, 1, 1, undefined, [], offlineId);
+      onPlay(current, 1, 1, undefined, [], offlineId, current.arabicUrl);
       return;
     }
     const foundEp = seasons
       .find((s) => s.season === primaryTargetSeason)
       ?.episodes.find((e) => e.number === primaryTargetEp);
-    onPlay(current, primaryTargetSeason, primaryTargetEp, foundEp?.title, seasons, offlineId);
+    onPlay(
+      current,
+      primaryTargetSeason,
+      primaryTargetEp,
+      foundEp?.title,
+      seasons,
+      offlineId,
+      foundEp?.arabicEpisodeUrl || current.arabicUrl
+    );
   };
 
   const handleEpisodePlay = (ep: EpisodeItem) => {
@@ -227,7 +236,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
       ep.number,
       ep.title,
       seasons,
-      useOffline ? offlineRec?.id : undefined
+      useOffline ? offlineRec?.id : undefined,
+      ep.arabicEpisodeUrl || current.arabicUrl
     );
   };
 

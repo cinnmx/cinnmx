@@ -1,5 +1,7 @@
 export type MediaKind = 'series' | 'movie' | 'anime';
 
+export type OriginRegion = 'arabic' | 'asian' | 'turkish' | 'anime' | 'global';
+
 export type NavSection =
   | 'home'
   | 'series'
@@ -27,6 +29,9 @@ export interface AppSettings {
   language: AppLanguage;
   preferredSourceIndex: number; // -1 = automatic
   preferredQuality: VideoQuality;
+  preferredSubtitleLang: 'ar' | 'en' | 'off';
+  sourcePriority: 'balanced' | 'arabic' | 'global';
+  wifiOnlyDownloads: boolean;
   autoPlayNext: boolean;
   saveProgress: boolean;
   mobileBarEnabled: boolean;
@@ -37,7 +42,7 @@ export interface AppSettings {
 }
 
 export interface MediaItem {
-  /** Stable unique identifier used in routing & watchlist (e.g. tv-82, mv-tt1375666, an-16498) */
+  /** Stable unique identifier used in routing & watchlist */
   uid: string;
   kind: MediaKind;
   /** Distinguishes single-feature anime films from episodic anime series */
@@ -54,11 +59,14 @@ export interface MediaItem {
   runtimeMinutes: number | null;
   runtimeLabel?: string;
   genres: string[];
-  /** Internal numeric catalog IDs used silently for enrichment & playback */
+  /** Internal catalog IDs used silently for enrichment & playback */
   tvmazeId?: number;
   imdbId?: string;
   anilistId?: number;
   playId?: number;
+  elcinemaId?: string;
+  arabicUrl?: string;
+  regionTag?: OriginRegion;
   trailerKey?: string;
   network?: string;
   status?: string;
@@ -66,6 +74,12 @@ export interface MediaItem {
   popularity?: number;
   episodeCount?: number;
   accentTone?: string;
+}
+
+export interface ArabicServerLink {
+  label: string;
+  url: string;
+  kind: 'mp4' | 'embed';
 }
 
 export interface EpisodeItem {
@@ -78,6 +92,7 @@ export interface EpisodeItem {
   runtimeMinutes: number | null;
   airdate?: string;
   rating?: number | null;
+  arabicEpisodeUrl?: string;
 }
 
 export interface SeasonGroup {
@@ -101,6 +116,7 @@ export interface MediaDetail extends MediaItem {
   premiered?: string;
   ended?: string;
   related: MediaItem[];
+  arabicServers?: ArabicServerLink[];
 }
 
 export interface ContinueWatchingEntry {
@@ -120,6 +136,7 @@ export interface PlaybackState {
   episodeTitle?: string;
   seasons?: SeasonGroup[];
   offlineDownloadId?: string;
+  arabicEpisodeUrl?: string;
 }
 
 export type OfflineDownloadStatus =
@@ -143,6 +160,7 @@ export interface OfflineDownloadRecord {
   season?: number;
   episode?: number;
   episodeTitle?: string;
+  arabicEpisodeUrl?: string;
   quality: VideoQuality;
   resolution?: string;
   status: OfflineDownloadStatus;
@@ -153,6 +171,9 @@ export interface OfflineDownloadRecord {
   completedSegments: number;
   totalSegments: number;
   durationSec: number;
+  packageType?: 'hls' | 'mp4';
+  mp4ChunkKeys?: string[];
+  posterDataUrl?: string;
   masterM3u8?: string;
   videoM3u8?: string;
   audioM3u8?: string | null;

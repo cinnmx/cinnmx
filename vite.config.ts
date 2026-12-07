@@ -17,13 +17,14 @@ export default defineConfig(() => {
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
           'sw-offline-media.js',
         ],
         manifest: {
           id: '/',
           name: 'سينما+ — أفلام ومسلسلات بدون إعلانات',
           short_name: 'سينما+',
-          description: 'منصة عصرية لمشاهدة وتحميل أحدث الأفلام والمسلسلات والأنمي بجودة عالية وبدون إعلانات.',
+          description: 'منصة عربية عصرية لمشاهدة وتحميل أحدث الأفلام والمسلسلات العربية والآسيوية والعالمية والأنمي بدون إعلانات.',
           theme_color: '#08080a',
           background_color: '#08080a',
           display: 'standalone',
@@ -55,38 +56,82 @@ export default defineConfig(() => {
         },
         workbox: {
           importScripts: ['/sw-offline-media.js'],
+          cleanupOutdatedCaches: true,
+          clientsClaim: true,
+          skipWaiting: true,
           navigateFallbackDenylist: [/^\/api\//, /^\/offline-hls\//],
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           runtimeCaching: [
+            {
+              // Cache SPA navigation routes & HTML shell so offline opening works smoothly
+              urlPattern: ({ request }) => request.mode === 'navigate',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'app-pages-cache',
+                networkTimeoutSeconds: 3,
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              // Cache JS/CSS modules & chunks (important for both prod chunks and dev mode offline)
+              urlPattern: ({ request, url }) =>
+                url.origin === self.location.origin &&
+                (request.destination === 'script' ||
+                  request.destination === 'style' ||
+                  url.pathname.startsWith('/src/') ||
+                  url.pathname.startsWith('/assets/')),
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'app-code-cache',
+                networkTimeoutSeconds: 3,
+                expiration: { maxEntries: 180, maxAgeSeconds: 60 * 60 * 24 * 14 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              // Cache catalog & detail API responses so browse views work offline
+              urlPattern: ({ url }) =>
+                url.origin === self.location.origin &&
+                (url.pathname.startsWith('/api/catalog/') || url.pathname.startsWith('/api/detail/')),
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'api-catalog-cache',
+                expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 7 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              // Cache proxied posters and external artwork for offline cards
+              urlPattern: ({ url }) =>
+                (url.origin === self.location.origin && url.pathname.startsWith('/api/img')) ||
+                /^https:\/\/images\.metahub\.space\/.*/i.test(url.href) ||
+                /^https:\/\/media\d*\.elcinema\.com\/.*/i.test(url.href) ||
+                /^https:\/\/s4\.anilist\.co\/.*/i.test(url.href),
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'media-artwork-cache',
+                expiration: { maxEntries: 250, maxAgeSeconds: 60 * 60 * 24 * 21 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
                 cacheName: 'google-fonts-cache',
-                expiration: { maxEntries: 16, maxAgeSeconds: 60 * 60 * 24 * 365 },
-                cacheableResponse: { statuses: [0, 200] },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/images\.metahub\.space\/.*/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'media-artwork-cache',
-                expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 14 },
+                expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 365 },
                 cacheableResponse: { statuses: [0, 200] },
               },
             },
           ],
         },
         devOptions: {
+          // Use classic worker in dev so importScripts('/sw-offline-media.js') succeeds without TypeError
           enabled: true,
-          type: 'module',
+          type: 'classic',
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -109,10 +154,7 @@ export default defineConfig(() => {
       },
     },
     server: {
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
-      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };

@@ -19,12 +19,8 @@ interface StoredFileEntry {
   data: ArrayBuffer;
 }
 
-interface InternalQueuedTask {
-  record: OfflineDownloadRecord;
-  files?: Array<{ key: string; url: string }>;
-}
-
 interface ResolveApiResponse {
+  packageType?: 'hls' | 'mp4';
   availableQualities: Array<{
     quality: VideoQuality;
     width: number;
@@ -44,6 +40,14 @@ interface ResolveApiResponse {
 
 export function makeOfflineId(uid: string, isMovie: boolean, season = 1, episode = 1): string {
   return isMovie ? `mv::${uid}` : `ep::${uid}::s${season}e${episode}`;
+}
+
+function isMobileClient(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.innerWidth < 768 ||
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')
+  );
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -69,6 +73,55 @@ function openDb(): Promise<IDBDatabase> {
     req.onsuccess = () => resolve(req.result);
   });
   return dbPromise;
+}
+
+async function ensurePersistentStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+      return await navigator.storage.persist();
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export async function getDeviceStorageInfo(): Promise<{
+  usageBytes: number;
+  quotaBytes: number;
+  persisted: boolean;
+}> {
+  try {
+    const est = await navigator.storage?.estimate?.();
+    const persisted = (await navigator.storage?.persisted?.()) ?? false;
+    return {
+      usageBytes: est?.usage ?? 0,
+      quotaBytes: est?.quota ?? 0,
+      persisted,
+    };
+  } catch {
+    return { usageBytes: 0, quotaBytes: 0, persisted: false };
+  }
+}
+
+async function cachePosterDataUrl(url?: string | null): Promise<string | undefined> {
+  if (!url) return undefined;
+  if (url.startsWith('data:')) return url;
+  try {
+    const fetchUrl = url.startsWith('/') ? url : `/api/img?u=${encodeURIComponent(url)}`;
+    const res = await fetch(fetchUrl, { signal: AbortSignal.timeout(5000) });
+    if (!res.ok) return undefined;
+    const blob = await res.blob();
+    if (blob.size > 450_000) return undefined; // skip huge files
+    return await new Promise<string | undefined>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : undefined);
+      reader.onerror = () => resolve(undefined);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return undefined;
+  }
 }
 
 async function idbGetAllPackages(): Promise<OfflineDownloadRecord[]> {
@@ -120,6 +173,18 @@ export async function getOfflineFileData(
   }
 }
 
+export async function assembleOfflineMp4Blob(pkg: OfflineDownloadRecord): Promise<Blob | null> {
+  const keys = pkg.mp4ChunkKeys;
+  if (!keys || keys.length === 0) return null;
+  const parts: ArrayBuffer[] = [];
+  for (const key of keys) {
+    const buf = await getOfflineFileData(pkg.id, key);
+    if (!buf) return null;
+    parts.push(buf);
+  }
+  return new Blob(parts, { type: 'video/mp4' });
+}
+
 async function idbPutPackage(pkg: OfflineDownloadRecord): Promise<void> {
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
@@ -130,18 +195,30 @@ async function idbPutPackage(pkg: OfflineDownloadRecord): Promise<void> {
   });
 }
 
-async function idbPutFile(downloadId: string, fileKey: string, data: ArrayBuffer): Promise<void> {
+/**
+ * Batched IDB write: puts multiple segment files inside a SINGLE transaction
+ * to avoid iOS/Android IDB lock contention and speed up mobile writes 6x.
+ */
+async function idbPutFilesBatch(
+  downloadId: string,
+  entries: Array<{ key: string; data: ArrayBuffer }>
+): Promise<void> {
+  if (entries.length === 0) return;
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_FILES, 'readwrite');
-    const entry: StoredFileEntry = {
-      id: `${downloadId}::${fileKey}`,
-      downloadId,
-      data,
-    };
-    tx.objectStore(STORE_FILES).put(entry);
+    const store = tx.objectStore(STORE_FILES);
+    for (const item of entries) {
+      const entry: StoredFileEntry = {
+        id: `${downloadId}::${item.key}`,
+        downloadId,
+        data: item.data,
+      };
+      store.put(entry);
+    }
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('QUOTA_EXCEEDED'));
   });
 }
 
@@ -194,6 +271,7 @@ class OfflineDownloadManager {
   private records: OfflineDownloadRecord[] = [];
   private listeners = new Set<() => void>();
   private initialized = false;
+  private initPromise: Promise<void> | null = null;
   private activeId: string | null = null;
   private activeAbort: AbortController | null = null;
   private pendingFileMap = new Map<string, Array<{ key: string; url: string }>>();
@@ -202,16 +280,23 @@ class OfflineDownloadManager {
 
   async init(): Promise<void> {
     if (this.initialized) return;
-    this.initialized = true;
-    const saved = await idbGetAllPackages();
-    // Any download that was mid-flight before page reload becomes paused cleanly
-    const normalized = saved.map((rec) =>
-      rec.status === 'downloading' || rec.status === 'resolving' || rec.status === 'queued'
-        ? { ...rec, status: 'paused' as const, speedBps: 0 }
-        : rec
-    );
-    this.records = normalized.sort((a, b) => b.createdAt - a.createdAt);
-    this.emitImmediate();
+    if (this.initPromise) return this.initPromise;
+    this.initPromise = (async () => {
+      const saved = await idbGetAllPackages();
+      const normalized = saved.map((rec) =>
+        rec.status === 'downloading' || rec.status === 'resolving' || rec.status === 'queued'
+          ? { ...rec, status: 'paused' as const, speedBps: 0 }
+          : rec
+      );
+      this.records = normalized.sort((a, b) => b.createdAt - a.createdAt);
+      this.initialized = true;
+      this.emitImmediate();
+    })();
+    return this.initPromise;
+  }
+
+  isInitialized(): boolean {
+    return this.initialized;
   }
 
   subscribe(listener: () => void): () => void {
@@ -240,14 +325,14 @@ class OfflineDownloadManager {
 
   private emitThrottled(): void {
     const now = Date.now();
-    if (now - this.lastNotifyAt >= 160) {
+    if (now - this.lastNotifyAt >= 180) {
       this.emitImmediate();
       return;
     }
     if (!this.notifyTimer) {
       this.notifyTimer = window.setTimeout(() => {
         this.emitImmediate();
-      }, 160);
+      }, 180);
     }
   }
 
@@ -268,8 +353,11 @@ class OfflineDownloadManager {
     season?: number;
     episode?: number;
     episodeTitle?: string;
+    arabicEpisodeUrl?: string;
   }): Promise<string> {
     await this.init();
+    void ensurePersistentStorage();
+
     const isMovie = params.item.isFeatureFilm;
     const season = isMovie ? undefined : params.season ?? 1;
     const episode = isMovie ? undefined : params.episode ?? 1;
@@ -280,6 +368,9 @@ class OfflineDownloadManager {
       return id;
     }
 
+    const posterDataUrl =
+      existing?.posterDataUrl || (await cachePosterDataUrl(params.item.poster || params.item.backdrop));
+
     const record: OfflineDownloadRecord = {
       id,
       uid: params.item.uid,
@@ -287,6 +378,7 @@ class OfflineDownloadManager {
       season,
       episode,
       episodeTitle: params.episodeTitle,
+      arabicEpisodeUrl: params.arabicEpisodeUrl,
       quality: params.quality,
       status: 'queued',
       progress: existing?.progress ?? 0,
@@ -296,6 +388,9 @@ class OfflineDownloadManager {
       completedSegments: existing?.completedSegments ?? 0,
       totalSegments: existing?.totalSegments ?? 0,
       durationSec: existing?.durationSec ?? 0,
+      packageType: existing?.packageType,
+      mp4ChunkKeys: existing?.mp4ChunkKeys,
+      posterDataUrl,
       masterM3u8: existing?.masterM3u8,
       videoM3u8: existing?.videoM3u8,
       audioM3u8: existing?.audioM3u8,
@@ -315,6 +410,9 @@ class OfflineDownloadManager {
     episodes: EpisodeItem[];
   }): Promise<string[]> {
     await this.init();
+    void ensurePersistentStorage();
+
+    const posterDataUrl = await cachePosterDataUrl(params.item.poster || params.item.backdrop);
     const ids: string[] = [];
     const baseTime = Date.now();
     for (let i = 0; i < params.episodes.length; i++) {
@@ -332,6 +430,7 @@ class OfflineDownloadManager {
         season: ep.season,
         episode: ep.number,
         episodeTitle: ep.title,
+        arabicEpisodeUrl: ep.arabicEpisodeUrl,
         quality: params.quality,
         status: 'queued',
         progress: existing?.progress ?? 0,
@@ -341,6 +440,7 @@ class OfflineDownloadManager {
         completedSegments: existing?.completedSegments ?? 0,
         totalSegments: existing?.totalSegments ?? 0,
         durationSec: existing?.durationSec ?? 0,
+        posterDataUrl: existing?.posterDataUrl || posterDataUrl,
         createdAt: existing?.createdAt ?? baseTime + (params.episodes.length - i),
       };
       await idbPutPackage(record);
@@ -396,6 +496,22 @@ class OfflineDownloadManager {
     void this.pumpQueue();
   }
 
+  async removeSeriesGroup(uid: string): Promise<void> {
+    const targets = this.records.filter((r) => r.uid === uid);
+    for (const rec of targets) {
+      if (this.activeId === rec.id && this.activeAbort) {
+        this.activeAbort.abort();
+        this.activeAbort = null;
+        this.activeId = null;
+      }
+      this.pendingFileMap.delete(rec.id);
+      await idbDeleteDownload(rec.id);
+    }
+    this.records = this.records.filter((r) => r.uid !== uid);
+    this.emitImmediate();
+    void this.pumpQueue();
+  }
+
   async clearAll(): Promise<void> {
     if (this.activeAbort) {
       this.activeAbort.abort();
@@ -435,11 +551,13 @@ class OfflineDownloadManager {
       }
       const cur = this.records.find((r) => r.id === nextTask.id);
       if (cur && cur.status !== 'paused') {
+        const msg = (err as Error)?.message || 'UNAVAILABLE';
+        const isQuota = /quota/i.test(msg);
         const failed: OfflineDownloadRecord = {
           ...cur,
           status: 'error',
           speedBps: 0,
-          errorMessage: (err as Error)?.message || 'UNAVAILABLE',
+          errorMessage: isQuota ? 'QUOTA_EXCEEDED' : msg,
         };
         await idbPutPackage(failed);
         this.upsertRecord(failed, true);
@@ -461,24 +579,28 @@ class OfflineDownloadManager {
     await idbPutPackage(rec);
     this.upsertRecord(rec, true);
 
+    const arabicUrl = rec.arabicEpisodeUrl || rec.item.arabicUrl;
     const target = await resolvePlayableTarget(rec.item);
-    if (!target) {
+    if (!target && !arabicUrl) {
       throw new Error('UNAVAILABLE');
     }
     if (signal.aborted) return;
 
+    const resolvedImdbId = target?.imdbId || rec.item.imdbId;
+
     let files = this.pendingFileMap.get(rec.id);
-    if (!files || !rec.videoM3u8 || !rec.masterM3u8) {
+    if (!files || (rec.packageType !== 'mp4' && (!rec.videoM3u8 || !rec.masterM3u8))) {
       const res = await fetch('/api/media/resolve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          playId: target.playId,
-          isMovie: target.isMovie,
+          playId: target?.playId,
+          isMovie: target ? target.isMovie : rec.item.isFeatureFilm,
           season: rec.season ?? 1,
           episode: rec.episode ?? 1,
           quality: rec.quality,
-          imdbId: rec.item.imdbId,
+          imdbId: resolvedImdbId,
+          arabicUrl,
         }),
         signal,
       });
@@ -495,6 +617,8 @@ class OfflineDownloadManager {
 
       rec = {
         ...rec,
+        packageType: resolved.packageType || 'hls',
+        mp4ChunkKeys: resolved.packageType === 'mp4' ? files.map((f) => f.key) : undefined,
         quality: resolved.resolvedQuality,
         resolution: resolved.resolution,
         durationSec: resolved.durationSec,
@@ -530,7 +654,25 @@ class OfflineDownloadManager {
     };
     this.upsertRecord(rec, true);
 
-    const CONCURRENCY = 6;
+    // Lower concurrency on mobile + batched IDB writes to prevent mobile OOM / transaction timeouts
+    const isMobile = isMobileClient();
+    const CONCURRENCY = rec.packageType === 'mp4' ? 2 : isMobile ? 3 : 6;
+    const BATCH_LIMIT = rec.packageType === 'mp4' ? 2 : 6;
+    const writeQueue: Array<{ key: string; data: ArrayBuffer }> = [];
+    let flushing: Promise<void> | null = null;
+
+    const flushBatch = async (force = false) => {
+      if (writeQueue.length === 0) return;
+      if (!force && writeQueue.length < BATCH_LIMIT) return;
+      if (flushing) await flushing;
+      if (writeQueue.length === 0) return;
+      const batch = writeQueue.splice(0, writeQueue.length);
+      flushing = idbPutFilesBatch(rec.id, batch).finally(() => {
+        flushing = null;
+      });
+      await flushing;
+    };
+
     let cursor = 0;
 
     const worker = async () => {
@@ -541,7 +683,7 @@ class OfflineDownloadManager {
 
         let attempts = 0;
         let buf: ArrayBuffer | null = null;
-        while (attempts < 3 && !signal.aborted) {
+        while (attempts < 4 && !signal.aborted) {
           attempts++;
           try {
             const resp = await fetch(file.url, { signal });
@@ -550,13 +692,16 @@ class OfflineDownloadManager {
             break;
           } catch (e) {
             if (signal.aborted) return;
-            if (attempts >= 3) throw e;
-            await new Promise((r) => setTimeout(r, 400 * attempts));
+            if (attempts >= 4) throw e;
+            await new Promise((r) => setTimeout(r, 500 * attempts));
           }
         }
 
         if (!buf || signal.aborted) return;
-        await idbPutFile(rec.id, file.key, buf);
+        writeQueue.push({ key: file.key, data: buf });
+        if (writeQueue.length >= BATCH_LIMIT) {
+          await flushBatch(false);
+        }
 
         completedCount++;
         bytesLoaded += buf.byteLength;
@@ -573,7 +718,9 @@ class OfflineDownloadManager {
 
         const progress = files!.length > 0 ? completedCount / files!.length : 1;
         const estimatedTotal =
-          completedCount > 8 && progress > 0.03
+          rec.packageType === 'mp4'
+            ? rec.bytesTotal
+            : completedCount > 8 && progress > 0.03
             ? Math.max(bytesLoaded, Math.round(bytesLoaded / progress))
             : Math.max(rec.bytesTotal, bytesLoaded);
 
@@ -586,7 +733,7 @@ class OfflineDownloadManager {
           progress,
         };
 
-        if (completedCount - lastSaveCount >= 20) {
+        if (completedCount - lastSaveCount >= 16) {
           lastSaveCount = completedCount;
           void idbPutPackage(rec);
         }
@@ -595,10 +742,12 @@ class OfflineDownloadManager {
       }
     };
 
-    const workers = Array.from({ length: Math.min(CONCURRENCY, Math.max(1, remaining.length)) }, () =>
-      worker()
+    const workers = Array.from(
+      { length: Math.min(CONCURRENCY, Math.max(1, remaining.length)) },
+      () => worker()
     );
     await Promise.all(workers);
+    await flushBatch(true);
 
     if (signal.aborted) return;
 
@@ -621,13 +770,16 @@ export const offlineLibrary = new OfflineDownloadManager();
 
 export function useOfflineLibrary() {
   const [records, setRecords] = useState<OfflineDownloadRecord[]>(() => offlineLibrary.getRecords());
+  const [initialized, setInitialized] = useState<boolean>(() => offlineLibrary.isInitialized());
 
   useEffect(() => {
     void offlineLibrary.init().then(() => {
       setRecords([...offlineLibrary.getRecords()]);
+      setInitialized(true);
     });
     return offlineLibrary.subscribe(() => {
       setRecords([...offlineLibrary.getRecords()]);
+      setInitialized(offlineLibrary.isInitialized());
     });
   }, []);
 
@@ -639,6 +791,7 @@ export function useOfflineLibrary() {
 
   return {
     records,
+    initialized,
     activeDownloads,
     completedDownloads,
     totalUsedBytes,
@@ -647,6 +800,7 @@ export function useOfflineLibrary() {
     pauseDownload: offlineLibrary.pauseDownload.bind(offlineLibrary),
     resumeDownload: offlineLibrary.resumeDownload.bind(offlineLibrary),
     removeDownload: offlineLibrary.removeDownload.bind(offlineLibrary),
+    removeSeriesGroup: offlineLibrary.removeSeriesGroup.bind(offlineLibrary),
     clearAll: offlineLibrary.clearAll.bind(offlineLibrary),
   };
 }

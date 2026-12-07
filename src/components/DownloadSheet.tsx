@@ -58,7 +58,7 @@ export const DownloadSheet: React.FC<DownloadSheetProps> = ({
   const [seasons, setSeasons] = useState<SeasonGroup[]>(propSeasons);
   const [selectedSeason, setSelectedSeason] = useState<number>(initialSeason);
   const [selectedEpisodeNum, setSelectedEpisodeNum] = useState<number>(initialEpisode);
-  const [playable, setPlayable] = useState<boolean>(Boolean(item.playId));
+  const [playable, setPlayable] = useState<boolean>(Boolean(item.playId || item.arabicUrl));
   const [checkingTarget, setCheckingTarget] = useState<boolean>(true);
   const [starting, setStarting] = useState<boolean>(false);
 
@@ -78,7 +78,7 @@ export const DownloadSheet: React.FC<DownloadSheetProps> = ({
 
     resolvePlayableTarget(item)
       .then((target) => {
-        if (active) setPlayable(Boolean(target));
+        if (active) setPlayable(Boolean(target || item.arabicUrl || propSeasons.some((s) => s.episodes.some((e) => e.arabicEpisodeUrl))));
       })
       .finally(() => {
         if (active) setCheckingTarget(false);
@@ -164,6 +164,7 @@ export const DownloadSheet: React.FC<DownloadSheetProps> = ({
           season: item.isFeatureFilm ? undefined : activeSeasonGroup.season,
           episode: item.isFeatureFilm ? undefined : selectedEpisodeNum,
           episodeTitle: item.isFeatureFilm ? undefined : epObj?.title,
+          arabicEpisodeUrl: epObj?.arabicEpisodeUrl || item.arabicUrl,
         });
         onNotify(strings.download.startedNotice);
       } else {
