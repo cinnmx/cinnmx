@@ -13,6 +13,7 @@ import { PWABanner } from './components/PWABanner';
 import { SearchOverlay } from './components/SearchOverlay';
 import { SettingsView } from './components/SettingsView';
 import { ShelfRow } from './components/ShelfRow';
+import { SnowfallOverlay } from './components/SnowfallOverlay';
 import { SpotlightBanner } from './components/SpotlightBanner';
 import { TopNav } from './components/TopNav';
 import { WatchlistView } from './components/WatchlistView';
@@ -64,7 +65,7 @@ import type {
   SeasonGroup,
 } from './types/media';
 
-type HomePortalTab = 'all' | 'arabic' | 'asian' | 'global' | 'movies' | 'anime';
+type HomePortalTab = 'all' | 'winter' | 'arabic' | 'asian' | 'global' | 'movies' | 'anime';
 
 const HOME_GENRES: Array<{
   ar: string;
@@ -812,6 +813,8 @@ export function App() {
     return continueWatching.find((e) => e.item.uid === selectedItem.uid);
   }, [continueWatching, selectedItem]);
 
+  const showWinterShelf =
+    (homePortal === 'all' || homePortal === 'winter') && homeData.winterPicks.length > 0;
   const showArabicShelf =
     (homePortal === 'all' || homePortal === 'arabic') && homeData.arabicWorks.length > 0;
   const showAsianShelf =
@@ -821,6 +824,30 @@ export function App() {
     homePortal === 'all' || homePortal === 'movies' || homePortal === 'global';
   const showAnimeShelf =
     (homePortal === 'all' || homePortal === 'anime') && homeData.animeSpotlight.length > 0;
+
+  const renderWinterShelf = () =>
+    showWinterShelf ? (
+      <ShelfRow
+        title={strings.home.winterShelf}
+        subtitle={strings.home.winterShelfSub}
+        lang={lang}
+      >
+        {homeData.winterPicks.map((item) => (
+          <MediaCard
+            key={`win-${item.uid}`}
+            item={item}
+            variant="poster"
+            lang={lang}
+            showRatings={settings.showRatings}
+            className="shrink-0 w-[144px] sm:w-[168px] lg:w-[184px]"
+            inWatchlist={watchlistIds.has(item.uid)}
+            onSelect={openDetail}
+            onQuickPlay={(m) => handleStartPlayback(m)}
+            onToggleWatchlist={handleToggleWatchlist}
+          />
+        ))}
+      </ShelfRow>
+    ) : null;
 
   const renderArabicShelf = () =>
     showArabicShelf ? (
@@ -876,6 +903,7 @@ export function App() {
 
   const portalTabs: Array<{ id: HomePortalTab; label: string }> = [
     { id: 'all', label: strings.home.portalAll },
+    { id: 'winter', label: strings.home.portalWinter },
     { id: 'arabic', label: strings.home.portalArabic },
     { id: 'asian', label: strings.home.portalAsian },
     { id: 'global', label: strings.home.portalGlobal },
@@ -885,7 +913,8 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-dvh bg-[#08080a] text-[#f5f5f7] flex flex-col">
+      <div className="min-h-dvh bg-[#06090f] text-[#f0f7ff] flex flex-col">
+        {!playback && <SnowfallOverlay />}
         <TopNav
           activeSection={section}
           lang={lang}
@@ -920,8 +949,8 @@ export function App() {
                         onClick={() => setHomePortal(tab.id)}
                         className={`min-h-[40px] px-4 rounded-xl text-[13px] font-semibold shrink-0 border transition-colors cursor-pointer ${
                           active
-                            ? 'bg-[#0a84ff] border-[#0a84ff] text-white'
-                            : 'bg-[#121216]/90 border-white/[0.08] text-[#c7c7cc] hover:text-white hover:border-white/[0.18]'
+                            ? 'bg-[#38bdf8] border-[#38bdf8] text-[#06090f]'
+                            : 'bg-[#0d1420]/90 border-[#bae6fd]/[0.11] text-[#b8cfe6] hover:text-white hover:border-[#bae6fd]/[0.28]'
                         }`}
                       >
                         {tab.label}
@@ -951,6 +980,8 @@ export function App() {
                     ))}
                   </ShelfRow>
                 )}
+
+                {renderWinterShelf()}
 
                 {settings.sourcePriority !== 'global' && (
                   <>
@@ -1111,15 +1142,15 @@ export function App() {
                             key={g.en}
                             type="button"
                             onClick={() => handlePickGenre(title, g.target)}
-                            className="group p-4 sm:p-5 rounded-2xl bg-[#121216] hover:bg-[#19191f] border border-white/[0.07] hover:border-white/[0.16] text-start transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
+                            className="group p-4 sm:p-5 rounded-2xl bg-[#0d1420] hover:bg-[#141f31] border border-[#bae6fd]/[0.1] hover:border-[#38bdf8]/[0.35] text-start transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
                           >
-                            <span className="block text-[11.5px] font-mono text-[#6e6e73] group-hover:text-[#0a84ff] transition-colors tabular-nums mb-1.5">
+                            <span className="block text-[11.5px] font-mono text-[#7c94ad] group-hover:text-[#7dd3fc] transition-colors tabular-nums mb-1.5">
                               {String(idx + 1).padStart(2, '0')}
                             </span>
-                            <p className="text-[16px] font-semibold text-[#f5f5f7] group-hover:text-white">
+                            <p className="text-[16px] font-semibold text-[#f0f7ff] group-hover:text-white">
                               {title}
                             </p>
-                            <p className="mt-1 text-[12.5px] text-[#86868b] line-clamp-1">{sub}</p>
+                            <p className="mt-1 text-[12.5px] text-[#8fa8c2] line-clamp-1">{sub}</p>
                           </button>
                         );
                       })}
@@ -1414,9 +1445,6 @@ export function App() {
             autoPlayNext={settings.autoPlayNext}
             onClose={() => setPlayback(null)}
             onChangeEpisode={handleChangeEpisodeInPlayer}
-            onDownloadCurrent={(m, s, e, seasons) =>
-              handleOpenDownload(m, { mode: 'episode', season: s, episode: e, seasons })
-            }
             onNotify={notify}
           />
         )}

@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1884,6 +1885,545 @@ async function startServer() {
     } catch {
       res.status(504).end();
     }
+  });
+
+  // 13. Direct Browser/Device Downloads (streams straight to user's device via Content-Disposition: attachment)
+  const HAS_FFMPEG = fs.existsSync('/usr/bin/ffmpeg') || fs.existsSync('/usr/local/bin/ffmpeg');
+  const FFMPEG_BIN = fs.existsSync('/usr/bin/ffmpeg') ? '/usr/bin/ffmpeg' : 'ffmpeg';
+
+  interface PreparedDownload {
+    id: string;
+    createdAt: number;
+    kind: 'mp4' | 'hls';
+    filename: string;
+    quality: VideoQuality;
+    estimatedBytes: number;
+    // Direct MP4
+    mp4Url?: string;
+    referer?: string;
+    // HLS remux
+    videoPlaylist?: string;
+    audioPlaylist?: string | null;
+    videoSegUrls?: string[];
+  }
+
+  const preparedDownloads = new Map<string, PreparedDownload>();
+  const DOWNLOAD_TTL_MS = 30 * 60 * 1000;
+
+  function prunePreparedDownloads() {
+    const now = Date.now();
+    for (const [k, v] of preparedDownloads.entries()) {
+      if (now - v.createdAt > DOWNLOAD_TTL_MS) {
+        preparedDownloads.delete(k);
+      }
+    }
+    if (preparedDownloads.size > 120) {
+      const oldest = [...preparedDownloads.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt);
+      for (let i = 0; i < oldest.length - 100; i++) {
+        preparedDownloads.delete(oldest[i][0]);
+      }
+    }
+  }
+
+  function sanitizeDownloadFilename(rawTitle: string, ext: string): string {
+    const cleaned = rawTitle
+      .replace(/[\r\n\t/\\:*?"<>|]+/g, ' ')
+      .replace(/https?:\/\/\S+/gi, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 96);
+    const base = cleaned || 'cinezo-video';
+    const safeExt = ext === 'ts' ? 'ts' : 'mp4';
+    return `${base}.${safeExt}`;
+  }
+
+  function buildContentDisposition(filename: string): string {
+    const asciiFallback =
+      filename
+        .replace(/[^\x20-\x7E]/g, '')
+        .replace(/["\\;]/g, '')
+        .trim() || 'cinezo-video.mp4';
+    const finalAscii = asciiFallback.startsWith('.') ? `cinezo-video${asciiFallback}` : asciiFallback;
+    return `attachment; filename="${finalAscii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+  }
+
+  function rewriteM3u8ForLoopback(
+    rawText: string,
+    baseUrl: string
+  ): { playlist: string; segUrls: string[] } {
+    const prefixCache = new Map<string, string>();
+    const segUrls: string[] = [];
+
+    const toLoopbackSeg = (absUrl: string): string => {
+      const u = new URL(absUrl);
+      const dirBase = `${u.origin}${u.pathname.slice(0, u.pathname.lastIndexOf('/') + 1)}`;
+      let pToken = prefixCache.get(dirBase);
+      if (!pToken) {
+        pToken = signPrefixToken(dirBase, 2 * 60 * 60 * 1000);
+        prefixCache.set(dirBase, pToken);
+      }
+      const relPath = absUrl.slice(dirBase.length);
+      return `http://127.0.0.1:${PORT}/api/media/seg?p=${encodeURIComponent(pToken)}&f=${encodeURIComponent(relPath)}`;
+    };
+
+    const lines = rawText.split(/\r?\n/);
+    const out: string[] = [];
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith('#EXT-X-MAP:') || line.startsWith('#EXT-X-KEY:')) {
+        const replaced = line.replace(/URI="([^"]+)"/i, (full, uriVal: string) => {
+          try {
+            const abs = new URL(uriVal, baseUrl).href;
+            if (!isAllowedMediaUrl(abs)) return full;
+            return `URI="${toLoopbackSeg(abs)}"`;
+          } catch {
+            return full;
+          }
+        });
+        out.push(replaced);
+        continue;
+      }
+      if (line.startsWith('#')) {
+        out.push(line);
+        continue;
+      }
+      try {
+        const abs = new URL(line, baseUrl).href;
+        if (!isAllowedMediaUrl(abs)) continue;
+        segUrls.push(abs);
+        out.push(toLoopbackSeg(abs));
+      } catch {
+        // skip invalid uri
+      }
+    }
+    return { playlist: out.join('\n'), segUrls };
+  }
+
+  app.post('/api/media/prepare-download', async (req: Request, res: Response) => {
+    prunePreparedDownloads();
+    const body = req.body as Record<string, unknown> | undefined;
+    if (!body || typeof body !== 'object') {
+      res.status(400).json({ error: 'INVALID_REQUEST' });
+      return;
+    }
+
+    const rawTitle = typeof body.title === 'string' ? body.title.trim() : 'Cinezo Video';
+    const playId = body.playId !== undefined ? Number(body.playId) : 0;
+    const isMovie = Boolean(body.isMovie);
+    const season = body.season !== undefined ? Number(body.season) : 1;
+    const episode = body.episode !== undefined ? Number(body.episode) : 1;
+    const qualityRaw = String(body.quality || '1080p') as VideoQuality;
+    const arabicUrl =
+      typeof body.arabicUrl === 'string' && isAllowedMediaUrl(body.arabicUrl.trim())
+        ? body.arabicUrl.trim()
+        : undefined;
+
+    if (
+      (!arabicUrl && (!Number.isInteger(playId) || playId <= 0 || playId > 99_999_999)) ||
+      !Number.isInteger(season) ||
+      season <= 0 ||
+      season > 500 ||
+      !Number.isInteger(episode) ||
+      episode <= 0 ||
+      episode > 5000 ||
+      !VALID_QUALITIES.includes(qualityRaw)
+    ) {
+      res.status(400).json({ error: 'INVALID_PARAMETERS' });
+      return;
+    }
+
+    const suffix = isMovie
+      ? ` ${qualityRaw}`
+      : ` S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')} ${qualityRaw}`;
+
+    try {
+      // A. Direct ad-free MP4 from ArabSeed / Asia2Tv
+      if (arabicUrl && arabicUrl.startsWith(ARABSEED_BASE)) {
+        let targetEpUrl = arabicUrl;
+        if (!isMovie && episode >= 1) {
+          try {
+            const pageRes = await fetchUpstream(arabicUrl, 8000, { Referer: `${ARABSEED_BASE}/` });
+            if (pageRes.ok) {
+              const html = await pageRes.text();
+              const epRegex = new RegExp(
+                `href="(https://m\\.myseed\\.tv/[^"]*(?:eps?${episode}|%d8%a7%d9%84%d8%ad%d9%84%d9%82%d8%a9-${episode})[^"]*)"`,
+                'i'
+              );
+              const foundEp = html.match(epRegex)?.[1];
+              if (foundEp) targetEpUrl = foundEp;
+            }
+          } catch {
+            // fallback to supplied url
+          }
+        }
+        const { mp4Url } = await extractMyseedDirectAndServers(targetEpUrl);
+        if (mp4Url && isAllowedMediaUrl(mp4Url)) {
+          const id = crypto.randomBytes(14).toString('hex');
+          const filename = sanitizeDownloadFilename(`${rawTitle}${suffix}`, 'mp4');
+          preparedDownloads.set(id, {
+            id,
+            createdAt: Date.now(),
+            kind: 'mp4',
+            filename,
+            quality: qualityRaw,
+            estimatedBytes: 0,
+            mp4Url,
+            referer: 'https://d.myseed.tv/',
+          });
+          res.json({ id, url: `/api/media/file/${id}`, filename, format: 'mp4', estimatedBytes: 0 });
+          return;
+        }
+      }
+
+      if (arabicUrl && arabicUrl.startsWith(ASIA2TV_BASE)) {
+        let targetEpUrl = arabicUrl;
+        if (!isMovie && episode >= 1 && !decodeURIComponent(targetEpUrl).includes('الحلقة')) {
+          try {
+            const pageRes = await fetchUpstream(arabicUrl, 8000, { Referer: `${ASIA2TV_BASE}/` });
+            if (pageRes.ok) {
+              const html = await pageRes.text();
+              const candidates = [...html.matchAll(/href="(https:\/\/ww1\.asia2tv\.pw\/[^"]+)"/gi)]
+                .map((m) => m[1])
+                .filter((u) => !/\/(?:category|tag|wp-|actor|page)\//i.test(u));
+              const epHit = candidates.find((u) => {
+                const dec = decodeURIComponent(u);
+                return new RegExp(`(?:الحلقة|episode)-?0?${episode}(?:\\b|/|$)`, 'i').test(dec);
+              });
+              if (epHit) targetEpUrl = epHit;
+            }
+          } catch {
+            // ignore
+          }
+        }
+        const { mp4Url } = await extractAsia2TvServers(targetEpUrl);
+        if (mp4Url && isAllowedMediaUrl(mp4Url)) {
+          const id = crypto.randomBytes(14).toString('hex');
+          const filename = sanitizeDownloadFilename(`${rawTitle}${suffix}`, 'mp4');
+          preparedDownloads.set(id, {
+            id,
+            createdAt: Date.now(),
+            kind: 'mp4',
+            filename,
+            quality: qualityRaw,
+            estimatedBytes: 0,
+            mp4Url,
+            referer: 'https://ok.ru/',
+          });
+          res.json({ id, url: `/api/media/file/${id}`, filename, format: 'mp4', estimatedBytes: 0 });
+          return;
+        }
+      }
+
+      // B. Global HLS -> stream directly as MP4 (remuxed via ffmpeg) or TS fallback
+      if (!playId || playId <= 0) {
+        res.status(404).json({ error: 'STREAM_UNAVAILABLE' });
+        return;
+      }
+
+      const endpoint = isMovie
+        ? `${UPSTREAM_PRIMARY}/movie/${playId}.json`
+        : `${UPSTREAM_PRIMARY}/tv/${playId}/${season}/${episode}.json`;
+      const metaRes = await fetchUpstream(endpoint, 10000, {
+        Origin: UPSTREAM_REF.slice(0, -1),
+        Referer: UPSTREAM_REF,
+      });
+      if (!metaRes.ok) {
+        res.status(404).json({ error: 'STREAM_UNAVAILABLE' });
+        return;
+      }
+      const meta = (await metaRes.json()) as UpstreamStreamPayload;
+      const masterUrl = meta.stream?.hls || meta.stream?.original;
+      if (!masterUrl || !isAllowedMediaUrl(masterUrl)) {
+        res.status(404).json({ error: 'STREAM_UNAVAILABLE' });
+        return;
+      }
+
+      const masterRes = await fetchUpstream(masterUrl, 10000, {
+        Origin: UPSTREAM_REF.slice(0, -1),
+        Referer: UPSTREAM_REF,
+      });
+      if (!masterRes.ok) {
+        res.status(404).json({ error: 'STREAM_UNAVAILABLE' });
+        return;
+      }
+      const masterText = await masterRes.text();
+
+      let selectedVariantUrl = masterUrl;
+      let selectedAudioUrl: string | null = null;
+      let resolvedQuality: VideoQuality = qualityRaw;
+      let bandwidth = (meta.quality?.total_bitrate_kbps || 2000) * 1000;
+      const durationSecFromMeta = meta.duration_ms ? Math.round(meta.duration_ms / 1000) : 0;
+
+      if (masterText.includes('#EXT-X-STREAM-INF')) {
+        const { variants, audios } = parseMasterM3u8(masterText, masterUrl);
+        if (variants.length === 0) {
+          res.status(404).json({ error: 'STREAM_UNAVAILABLE' });
+          return;
+        }
+        const sorted = [...variants].sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth);
+        const deduped: ParsedVariant[] = [];
+        const seenQ = new Set<VideoQuality>();
+        for (const v of sorted) {
+          if (!seenQ.has(v.quality)) {
+            seenQ.add(v.quality);
+            deduped.push(v);
+          }
+        }
+        const desiredRank = QUALITY_RANK[qualityRaw];
+        const chosen =
+          deduped.find((v) => v.quality === qualityRaw) ||
+          deduped.find((v) => QUALITY_RANK[v.quality] <= desiredRank) ||
+          deduped[deduped.length - 1];
+        selectedVariantUrl = chosen.url;
+        resolvedQuality = chosen.quality;
+        bandwidth = chosen.bandwidth;
+
+        if (audios.length > 0) {
+          const groupAudios = chosen.audioGroup
+            ? audios.filter((a) => a.groupId === chosen.audioGroup)
+            : audios;
+          const pickedAudio =
+            groupAudios.find((a) => a.isDefault && (a.lang === 'en' || a.lang === 'eng' || a.lang === 'und')) ||
+            groupAudios.find((a) => a.isDefault) ||
+            groupAudios[0];
+          selectedAudioUrl = pickedAudio?.url || null;
+        }
+      }
+
+      const [videoPlRes, audioPlRes] = await Promise.all([
+        fetchUpstream(selectedVariantUrl, 10000, { Origin: UPSTREAM_REF.slice(0, -1), Referer: UPSTREAM_REF }),
+        selectedAudioUrl
+          ? fetchUpstream(selectedAudioUrl, 10000, { Origin: UPSTREAM_REF.slice(0, -1), Referer: UPSTREAM_REF })
+          : Promise.resolve(null),
+      ]);
+
+      if (!videoPlRes.ok) {
+        res.status(404).json({ error: 'STREAM_UNAVAILABLE' });
+        return;
+      }
+
+      const videoRaw = await videoPlRes.text();
+      const rewrittenVideo = rewriteM3u8ForLoopback(videoRaw, selectedVariantUrl);
+      let audioPlaylist: string | null = null;
+      if (audioPlRes && audioPlRes.ok && selectedAudioUrl) {
+        const audioRaw = await audioPlRes.text();
+        audioPlaylist = rewriteM3u8ForLoopback(audioRaw, selectedAudioUrl).playlist;
+      }
+
+      const ext = HAS_FFMPEG ? 'mp4' : 'ts';
+      const resolvedSuffix = isMovie
+        ? ` ${resolvedQuality}`
+        : ` S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')} ${resolvedQuality}`;
+      const filename = sanitizeDownloadFilename(`${rawTitle}${resolvedSuffix}`, ext);
+      const estimatedBytes = durationSecFromMeta > 0 ? Math.round((bandwidth * durationSecFromMeta) / 8) : 0;
+
+      const id = crypto.randomBytes(14).toString('hex');
+      preparedDownloads.set(id, {
+        id,
+        createdAt: Date.now(),
+        kind: 'hls',
+        filename,
+        quality: resolvedQuality,
+        estimatedBytes,
+        videoPlaylist: rewrittenVideo.playlist,
+        audioPlaylist,
+        videoSegUrls: rewrittenVideo.segUrls,
+      });
+
+      res.json({ id, url: `/api/media/file/${id}`, filename, format: ext, estimatedBytes });
+    } catch {
+      res.status(500).json({ error: 'PREPARE_FAILED' });
+    }
+  });
+
+  // Loopback-only playlist endpoint consumed solely by local ffmpeg process
+  app.get('/api/media/local-pl/:id/:kind', (req: Request, res: Response) => {
+    const remote = req.socket.remoteAddress || '';
+    const isLoopback =
+      remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+    if (!isLoopback) {
+      res.status(403).end();
+      return;
+    }
+    const id = String(req.params.id || '');
+    const kind = String(req.params.kind || '');
+    if (!/^[a-f0-9]{16,64}$/.test(id)) {
+      res.status(400).end();
+      return;
+    }
+    const entry = preparedDownloads.get(id);
+    if (!entry || entry.kind !== 'hls') {
+      res.status(404).end();
+      return;
+    }
+    const body = kind === 'audio.m3u8' ? entry.audioPlaylist : entry.videoPlaylist;
+    if (!body) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(body);
+  });
+
+  // Stream prepared download directly to user's browser/device as attachment
+  app.get('/api/media/file/:id', async (req: Request, res: Response) => {
+    const id = String(req.params.id || '');
+    if (!/^[a-f0-9]{16,64}$/.test(id)) {
+      res.status(400).end();
+      return;
+    }
+    const entry = preparedDownloads.get(id);
+    if (!entry || Date.now() - entry.createdAt > DOWNLOAD_TTL_MS) {
+      res.status(404).json({ error: 'DOWNLOAD_EXPIRED' });
+      return;
+    }
+
+    res.setHeader('Content-Disposition', buildContentDisposition(entry.filename));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (entry.kind === 'mp4' && entry.mp4Url) {
+      const targetUrl = isAllowedMediaUrl(entry.mp4Url);
+      if (!targetUrl) {
+        res.status(403).end();
+        return;
+      }
+      try {
+        const rangeHeader =
+          typeof req.headers.range === 'string' && /^bytes=\d+-\d*$/.test(req.headers.range)
+            ? req.headers.range
+            : undefined;
+        const upstream = await fetch(targetUrl.href, {
+          signal: AbortSignal.timeout(60000),
+          headers: {
+            'User-Agent': UPSTREAM_UA,
+            ...(entry.referer ? { Referer: entry.referer } : {}),
+            ...(rangeHeader ? { Range: rangeHeader } : {}),
+          },
+        });
+        if (!upstream.ok && upstream.status !== 206) {
+          res.status(502).end();
+          return;
+        }
+        res.status(upstream.status);
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Accept-Ranges', 'bytes');
+        const cr = upstream.headers.get('content-range');
+        if (cr) res.setHeader('Content-Range', cr);
+        const cl = upstream.headers.get('content-length');
+        if (cl) res.setHeader('Content-Length', cl);
+
+        if (upstream.body) {
+          const nodeStream = Readable.fromWeb(upstream.body as unknown as NodeReadableStream<Uint8Array>);
+          req.on('close', () => nodeStream.destroy());
+          nodeStream.pipe(res);
+        } else {
+          const buf = Buffer.from(await upstream.arrayBuffer());
+          res.send(buf);
+        }
+      } catch {
+        if (!res.headersSent) res.status(504).end();
+      }
+      return;
+    }
+
+    // HLS -> remuxed fragmented MP4 via ffmpeg (preserves video + audio, streams immediately!)
+    if (HAS_FFMPEG && entry.videoPlaylist) {
+      res.setHeader('Content-Type', 'video/mp4');
+      const vUrl = `http://127.0.0.1:${PORT}/api/media/local-pl/${id}/video.m3u8`;
+      const args = [
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-allowed_extensions',
+        'ALL',
+        '-protocol_whitelist',
+        'file,http,https,tcp,tls,crypto',
+        '-i',
+        vUrl,
+      ];
+      if (entry.audioPlaylist) {
+        const aUrl = `http://127.0.0.1:${PORT}/api/media/local-pl/${id}/audio.m3u8`;
+        args.push(
+          '-allowed_extensions',
+          'ALL',
+          '-protocol_whitelist',
+          'file,http,https,tcp,tls,crypto',
+          '-i',
+          aUrl,
+          '-map',
+          '0:v:0',
+          '-map',
+          '1:a:0?'
+        );
+      }
+      args.push(
+        '-c',
+        'copy',
+        '-movflags',
+        'frag_keyframe+empty_moov+default_base_moof',
+        '-f',
+        'mp4',
+        'pipe:1'
+      );
+
+      const ff = spawn(FFMPEG_BIN, args, { shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+      let killed = false;
+      const cleanup = () => {
+        if (!killed) {
+          killed = true;
+          try {
+            ff.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+        }
+      };
+
+      req.on('close', cleanup);
+      res.on('close', cleanup);
+      ff.on('error', () => {
+        cleanup();
+        if (!res.headersSent) res.status(502).end();
+        else res.end();
+      });
+      ff.stdout.pipe(res);
+      ff.stderr.resume();
+      return;
+    }
+
+    // Fallback when ffmpeg is absent: stream raw MPEG-TS video segments sequentially
+    const segUrls = entry.videoSegUrls ?? [];
+    if (segUrls.length === 0) {
+      res.status(404).end();
+      return;
+    }
+    res.setHeader('Content-Type', 'video/mp2t');
+    let aborted = false;
+    req.on('close', () => {
+      aborted = true;
+    });
+    for (const segUrl of segUrls) {
+      if (aborted) break;
+      if (!isAllowedMediaUrl(segUrl)) continue;
+      try {
+        const segRes = await fetchUpstream(segUrl, 20000, {
+          Origin: UPSTREAM_REF.slice(0, -1),
+          Referer: UPSTREAM_REF,
+        });
+        if (!segRes.ok) continue;
+        const buf = Buffer.from(await segRes.arrayBuffer());
+        if (aborted) break;
+        if (!res.write(buf)) {
+          await new Promise<void>((resolve) => res.once('drain', resolve));
+        }
+      } catch {
+        // skip single failed segment
+      }
+    }
+    if (!res.writableEnded) res.end();
   });
 
   if (IS_PROD) {

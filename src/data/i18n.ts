@@ -38,7 +38,10 @@ export interface UIStrings {
     arabicWorksSub: string;
     asianDramas: string;
     asianDramasSub: string;
+    winterShelf: string;
+    winterShelfSub: string;
     portalAll: string;
+    portalWinter: string;
     portalArabic: string;
     portalAsian: string;
     portalGlobal: string;
@@ -311,7 +314,10 @@ const AR: UIStrings = {
     arabicWorksSub: 'أحدث مسلسلات رمضان والدراما العربية ببوستراتها ومعلوماتها الكاملة',
     asianDramas: 'الدراما الآسيوية والكورية',
     asianDramasSub: 'أحدث المسلسلات الكورية واليابانية والصينية والتركية مترجمة للعربية',
+    winterShelf: 'أجواء الشتاء والثلج',
+    winterShelfSub: 'أفلام ومسلسلات شتوية دافئة ومثيرة لليالي البرد',
     portalAll: 'الكل',
+    portalWinter: 'أجواء الشتاء',
     portalArabic: 'عربي ورمضان',
     portalAsian: 'آسيوي وكوري',
     portalGlobal: 'عالمي',
@@ -378,18 +384,18 @@ const AR: UIStrings = {
     playFirstEpisode: 'تشغيل الحلقة الأولى',
   },
   download: {
-    title: 'تنزيل للمشاهدة بدون نت',
-    subtitleMovie: 'اختر الجودة ليبدأ الحفظ مباشرة على جهازك.',
-    subtitleSeries: 'نزّل حلقة واحدة أو الموسم بالكامل ومشاهدتها بدون إنترنت.',
+    title: 'تنزيل مباشر على جهازك',
+    subtitleMovie: 'اختر الجودة ليبدأ حفظ الملف مباشرة في مجلد التنزيلات بمتصفحك وجهازك.',
+    subtitleSeries: 'نزّل حلقة واحدة أو الموسم بالكامل كملفات مباشرة على جهازك.',
     modeEpisode: 'حلقة واحدة',
     modeSeason: 'الموسم بالكامل',
     chooseQuality: 'الجودة',
     chooseSeason: 'الموسم',
     selectedCount: 'حلقات',
-    startDownload: 'تنزيل الآن',
-    startBatch: 'تنزيل الموسم بالكامل',
-    startedNotice: 'بدأ التنزيل داخل التطبيق — يمكنك متابعة التصفح',
-    batchStartedNotice: 'بدأ تنزيل حلقات الموسم تلقائياً داخل التطبيق',
+    startDownload: 'تنزيل على الجهاز',
+    startBatch: 'تنزيل الموسم على الجهاز',
+    startedNotice: 'بدأ تنزيل الملف مباشرة إلى جهازك ومتصفحك',
+    batchStartedNotice: 'بدأ تنزيل حلقات الموسم مباشرة إلى جهازك',
     unavailable: 'التنزيل غير متاح لهذا العمل حالياً.',
     emptyTitle: 'لا توجد تنزيلات محفوظة بعد',
     emptyDesc: 'الأفلام والحلقات التي تنزّلها ستُحفظ هنا لتشغيلها داخل الموقع في أي وقت بدون إنترنت.',
@@ -584,7 +590,10 @@ const EN: UIStrings = {
     arabicWorksSub: 'Newest Arabic series & films enriched with official posters and cast',
     asianDramas: 'Asian & Korean Dramas',
     asianDramasSub: 'Latest Korean, Japanese, Chinese & Turkish series with Arabic subs',
+    winterShelf: 'Winter & Snow Collection',
+    winterShelfSub: 'Atmospheric winter movies and series curated for cold nights',
     portalAll: 'All',
+    portalWinter: 'Winter & Snow',
     portalArabic: 'Arabic & Ramadan',
     portalAsian: 'Asian & K-Drama',
     portalGlobal: 'Global',
@@ -651,19 +660,19 @@ const EN: UIStrings = {
     playFirstEpisode: 'Play Episode 1',
   },
   download: {
-    title: 'Save for Offline',
-    subtitleMovie: 'Choose quality to download directly inside the app.',
-    subtitleSeries: 'Download a single episode or the full season to watch offline.',
+    title: 'Download to Your Device',
+    subtitleMovie: 'Pick your quality to save the video file directly to your browser downloads.',
+    subtitleSeries: 'Save a single episode or the full season straight to your device.',
     modeEpisode: 'Episode',
     modeSeason: 'Full Season',
     chooseQuality: 'Quality',
     chooseSeason: 'Season',
     selectedCount: 'episodes',
-    startDownload: 'Download Now',
+    startDownload: 'Download File',
     startBatch: 'Download Full Season',
-    startedNotice: 'Downloading in background — feel free to keep browsing',
-    batchStartedNotice: 'Season download started automatically in background',
-    unavailable: 'Offline download is currently unavailable for this title.',
+    startedNotice: 'Direct file download started in your browser',
+    batchStartedNotice: 'Season downloads started directly in your browser',
+    unavailable: 'Direct download is currently unavailable for this title.',
     emptyTitle: 'No offline downloads yet',
     emptyDesc: 'Movies and episodes you download are stored locally so you can watch anytime without internet.',
     pageTitle: 'Offline Downloads',

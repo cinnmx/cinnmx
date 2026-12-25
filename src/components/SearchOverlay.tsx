@@ -149,7 +149,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={strings.nav.search}
-      className="fixed inset-0 z-50 bg-[#08080a]/95 backdrop-blur-2xl overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[#06090f]/95 backdrop-blur-2xl overflow-y-auto"
     >
       <div className="max-w-[1280px] mx-auto px-4 sm:px-8 pt-6 sm:pt-10 pb-20">
         <div className="flex items-center gap-3 pb-6 border-b border-white/[0.1]">
@@ -171,7 +171,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
               placeholder={strings.search.placeholder}
               className={`w-full h-12 sm:h-14 ${
                 lang === 'en' ? 'pl-12 pr-11' : 'pr-12 pl-11'
-              } rounded-2xl bg-[#18181c] border border-white/[0.1] focus:border-[#0a84ff] text-[15.5px] sm:text-[17px] text-[#f5f5f7] placeholder:text-[#6e6e73] outline-none transition-colors`}
+              } rounded-2xl bg-[#18181c] border border-white/[0.1] focus:border-[#38bdf8] text-[15.5px] sm:text-[17px] text-[#f0f7ff] placeholder:text-[#6e6e73] outline-none transition-colors`}
             />
             {query && (
               <button
@@ -193,7 +193,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="h-12 sm:h-14 px-4 sm:px-5 rounded-2xl text-[14.5px] font-medium text-[#a1a1a6] hover:text-[#f5f5f7] hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="h-12 sm:h-14 px-4 sm:px-5 rounded-2xl text-[14.5px] font-medium text-[#a1a1a6] hover:text-[#f0f7ff] hover:bg-white/[0.06] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {strings.search.cancel}
           </button>
@@ -204,13 +204,13 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
             {recent.length > 0 && (
               <section>
                 <div className="flex items-center justify-between mb-4">
-                  <h2 className="text-[16px] font-semibold text-[#f5f5f7]">
+                  <h2 className="text-[16px] font-semibold text-[#f0f7ff]">
                     {strings.search.recent}
                   </h2>
                   <button
                     type="button"
                     onClick={clearRecent}
-                    className="text-[13px] text-[#86868b] hover:text-[#f5f5f7] transition-colors cursor-pointer"
+                    className="text-[13px] text-[#86868b] hover:text-[#f0f7ff] transition-colors cursor-pointer"
                   >
                     {strings.search.clear}
                   </button>
@@ -232,7 +232,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
             )}
 
             <section>
-              <h2 className="text-[16px] font-semibold text-[#f5f5f7] mb-4">
+              <h2 className="text-[16px] font-semibold text-[#f0f7ff] mb-4">
                 {strings.search.popular}
               </h2>
               <div className="flex flex-wrap gap-2">
@@ -250,7 +250,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
             </section>
 
             <section>
-              <h2 className="text-[16px] font-semibold text-[#f5f5f7] mb-4">
+              <h2 className="text-[16px] font-semibold text-[#f0f7ff] mb-4">
                 {strings.search.byGenre}
               </h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -266,7 +266,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                       }}
                       className="h-16 px-5 rounded-xl bg-[#141417] hover:bg-[#1e1e23] border border-white/[0.07] text-start flex items-center justify-between transition-colors cursor-pointer"
                     >
-                      <span className="text-[15px] font-medium text-[#f5f5f7]">{localized}</span>
+                      <span className="text-[15px] font-medium text-[#f0f7ff]">{localized}</span>
                       <span className="text-[#6e6e73] text-sm" aria-hidden="true">
                         {lang === 'en' ? '→' : '←'}
                       </span>
@@ -278,12 +278,12 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
           </div>
         ) : loading ? (
           <div className="py-24 flex flex-col items-center justify-center gap-3 text-[#a1a1a6]">
-            <Loader2 className="w-6 h-6 animate-spin text-[#f5f5f7]" />
+            <Loader2 className="w-6 h-6 animate-spin text-[#f0f7ff]" />
             <p className="text-[14px]">{strings.search.searching}</p>
           </div>
         ) : hasSearched && results.length === 0 ? (
           <div className="py-24 text-center">
-            <p className="text-lg font-medium text-[#f5f5f7]">
+            <p className="text-lg font-medium text-[#f0f7ff]">
               {strings.search.noResults} «{query.trim()}»
             </p>
             <p className="mt-2 text-[14px] text-[#86868b]">{strings.search.noResultsSub}</p>
@@ -314,8 +314,8 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({
                       onClick={() => setKindTab(tab.id)}
                       className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
                         kindTab === tab.id
-                          ? 'bg-[#2a2a2f] text-[#f5f5f7]'
-                          : 'text-[#86868b] hover:text-[#f5f5f7]'
+                          ? 'bg-[#2a2a2f] text-[#f0f7ff]'
+                          : 'text-[#86868b] hover:text-[#f0f7ff]'
                       }`}
                     >
                       {tab.label} ({tab.count})

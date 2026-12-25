@@ -179,7 +179,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <div className="max-w-5xl mx-auto px-4 sm:px-8 space-y-6">
         {/* SaaS Page Heading */}
         <header className="pb-5 border-b border-white/[0.08]">
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#f5f5f7]">
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[#f0f7ff]">
             {strings.settings.title}
           </h1>
           <p className="mt-2 text-[14.5px] sm:text-[15px] text-[#a1a1a6]">
@@ -199,13 +199,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
                   className={`relative min-h-[44px] px-3.5 py-2 text-[13px] font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
-                    active ? 'text-[#f5f5f7]' : 'text-[#86868b] hover:text-[#d1d1d6]'
+                    active ? 'text-[#f0f7ff]' : 'text-[#86868b] hover:text-[#d1d1d6]'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${active ? 'text-[#0a84ff]' : ''}`} />
+                  <Icon className={`w-4 h-4 ${active ? 'text-[#38bdf8]' : ''}`} />
                   <span>{tab.label}</span>
                   {active && (
-                    <span className="absolute bottom-0 inset-x-2 h-[2.5px] rounded-full bg-[#0a84ff]" />
+                    <span className="absolute bottom-0 inset-x-2 h-[2.5px] rounded-full bg-[#38bdf8]" />
                   )}
                 </button>
               );
@@ -227,11 +227,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onClick={() => setActiveTab(tab.id)}
                   className={`w-full min-h-[44px] px-3.5 rounded-xl text-[13.5px] font-medium flex items-center gap-3 text-start transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#0a84ff]/15 text-[#f5f5f7] border border-[#0a84ff]/35'
-                      : 'text-[#a1a1a6] hover:bg-white/[0.05] hover:text-[#f5f5f7] border border-transparent'
+                      ? 'bg-[#38bdf8]/15 text-[#f0f7ff] border border-[#38bdf8]/35'
+                      : 'text-[#a1a1a6] hover:bg-white/[0.05] hover:text-[#f0f7ff] border border-transparent'
                   }`}
                 >
-                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#0a84ff]' : ''}`} />
+                  <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[#38bdf8]' : ''}`} />
                   <span className="truncate">{tab.label}</span>
                 </button>
               );
@@ -242,11 +242,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="space-y-5 min-w-0">
             {activeTab === 'general' && (
               <>
-                <section className="p-5 sm:p-6 rounded-2xl bg-[#121216] border border-white/[0.08] space-y-4">
+                <section className="p-5 sm:p-6 rounded-2xl bg-[#0d1420] border border-white/[0.08] space-y-4">
                   <div className="flex items-start gap-3">
-                    <Globe className="w-5 h-5 text-[#0a84ff] mt-0.5 shrink-0" />
+                    <Globe className="w-5 h-5 text-[#38bdf8] mt-0.5 shrink-0" />
                     <div>
-                      <h2 className="text-[17px] font-semibold text-[#f5f5f7]">
+                      <h2 className="text-[17px] font-semibold text-[#f0f7ff]">
                         {strings.settings.languageSection}
                       </h2>
                       <p className="mt-0.5 text-[13px] text-[#86868b]">
@@ -265,8 +265,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           onClick={() => patch({ language: code })}
                           className={`h-12 px-4 rounded-xl border text-[14px] font-semibold flex items-center justify-between transition-colors cursor-pointer ${
                             active
-                              ? 'bg-[#0a84ff]/15 border-[#0a84ff] text-[#f5f5f7]'
-                              : 'bg-[#18181e] border-white/[0.07] text-[#a1a1a6] hover:text-[#f5f5f7]'
+                              ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-[#f0f7ff]'
+                              : 'bg-[#121c2c] border-white/[0.07] text-[#a1a1a6] hover:text-[#f0f7ff]'
                           }`}
                         >
                           <span>
@@ -274,16 +274,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               ? strings.settings.arabicLabel
                               : strings.settings.englishLabel}
                           </span>
-                          {active && <Check className="w-4 h-4 text-[#0a84ff]" />}
+                          {active && <Check className="w-4 h-4 text-[#38bdf8]" />}
                         </button>
                       );
                     })}
                   </div>
                 </section>
 
-                <section className="p-5 sm:p-6 rounded-2xl bg-[#121216] border border-white/[0.08] space-y-4">
+                <section className="p-5 sm:p-6 rounded-2xl bg-[#0d1420] border border-white/[0.08] space-y-4">
                   <div>
-                    <h2 className="text-[17px] font-semibold text-[#f5f5f7]">
+                    <h2 className="text-[17px] font-semibold text-[#f0f7ff]">
                       {strings.settings.sourcePriority}
                     </h2>
                     <p className="mt-0.5 text-[13px] text-[#86868b]">
@@ -307,12 +307,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           onClick={() => patch({ sourcePriority: opt.id })}
                           className={`min-h-[46px] px-3.5 rounded-xl border text-[13px] font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                             active
-                              ? 'bg-[#0a84ff]/15 border-[#0a84ff] text-[#f5f5f7]'
-                              : 'bg-[#18181e] border-white/[0.07] text-[#a1a1a6] hover:text-[#f5f5f7]'
+                              ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-[#f0f7ff]'
+                              : 'bg-[#121c2c] border-white/[0.07] text-[#a1a1a6] hover:text-[#f0f7ff]'
                           }`}
                         >
                           <span className="truncate">{opt.label}</span>
-                          {active && <Check className="w-4 h-4 text-[#0a84ff] shrink-0" />}
+                          {active && <Check className="w-4 h-4 text-[#38bdf8] shrink-0" />}
                         </button>
                       );
                     })}
@@ -322,11 +322,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
 
             {activeTab === 'player' && (
-              <section className="p-5 sm:p-6 rounded-2xl bg-[#121216] border border-white/[0.08] space-y-5">
+              <section className="p-5 sm:p-6 rounded-2xl bg-[#0d1420] border border-white/[0.08] space-y-5">
                 <div className="flex items-start gap-3">
-                  <Server className="w-5 h-5 text-[#0a84ff] mt-0.5 shrink-0" />
+                  <Server className="w-5 h-5 text-[#38bdf8] mt-0.5 shrink-0" />
                   <div>
-                    <h2 className="text-[17px] font-semibold text-[#f5f5f7]">
+                    <h2 className="text-[17px] font-semibold text-[#f0f7ff]">
                       {strings.settings.sourcesSection}
                     </h2>
                     <p className="mt-0.5 text-[13px] text-[#86868b]">
@@ -347,13 +347,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       id="default-server-select"
                       value={settings.preferredSourceIndex}
                       onChange={(e) => patch({ preferredSourceIndex: Number(e.target.value) })}
-                      className="w-full h-11 px-3.5 rounded-xl bg-[#18181e] border border-white/[0.1] text-[13.5px] text-[#f5f5f7] outline-none focus:border-[#0a84ff] cursor-pointer"
+                      className="w-full h-11 px-3.5 rounded-xl bg-[#121c2c] border border-white/[0.1] text-[13.5px] text-[#f0f7ff] outline-none focus:border-[#38bdf8] cursor-pointer"
                     >
                       {serverOptions.map((opt) => (
                         <option
                           key={opt.index}
                           value={opt.index}
-                          className="bg-[#121216] text-[#f5f5f7]"
+                          className="bg-[#0d1420] text-[#f0f7ff]"
                         >
                           {opt.label} · {opt.badge}
                         </option>
@@ -366,7 +366,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       htmlFor="default-subtitles-select"
                       className="flex items-center gap-1.5 text-[13px] font-medium text-[#c7c7cc] mb-2"
                     >
-                      <Captions className="w-4 h-4 text-[#0a84ff]" />
+                      <Captions className="w-4 h-4 text-[#38bdf8]" />
                       <span>{strings.settings.defaultSubtitles}</span>
                     </label>
                     <select
@@ -377,15 +377,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           preferredSubtitleLang: e.target.value as 'ar' | 'en' | 'off',
                         })
                       }
-                      className="w-full h-11 px-3.5 rounded-xl bg-[#18181e] border border-white/[0.1] text-[13.5px] text-[#f5f5f7] outline-none focus:border-[#0a84ff] cursor-pointer"
+                      className="w-full h-11 px-3.5 rounded-xl bg-[#121c2c] border border-white/[0.1] text-[13.5px] text-[#f0f7ff] outline-none focus:border-[#38bdf8] cursor-pointer"
                     >
-                      <option value="ar" className="bg-[#121216] text-[#f5f5f7]">
+                      <option value="ar" className="bg-[#0d1420] text-[#f0f7ff]">
                         {strings.settings.subtitlesAr}
                       </option>
-                      <option value="en" className="bg-[#121216] text-[#f5f5f7]">
+                      <option value="en" className="bg-[#0d1420] text-[#f0f7ff]">
                         {strings.settings.subtitlesEn}
                       </option>
-                      <option value="off" className="bg-[#121216] text-[#f5f5f7]">
+                      <option value="off" className="bg-[#0d1420] text-[#f0f7ff]">
                         {strings.settings.subtitlesOff}
                       </option>
                     </select>
@@ -395,7 +395,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <div className="pt-3 space-y-3 border-t border-white/[0.06]">
                   <label className="flex items-center justify-between gap-4 cursor-pointer py-1">
                     <div>
-                      <p className="text-[14px] font-medium text-[#f5f5f7]">
+                      <p className="text-[14px] font-medium text-[#f0f7ff]">
                         {strings.settings.autoPlayNext}
                       </p>
                       <p className="text-[12.5px] text-[#86868b]">
@@ -406,13 +406,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="checkbox"
                       checked={settings.autoPlayNext}
                       onChange={(e) => patch({ autoPlayNext: e.target.checked })}
-                      className="w-5 h-5 accent-[#0a84ff] rounded cursor-pointer"
+                      className="w-5 h-5 accent-[#38bdf8] rounded cursor-pointer"
                     />
                   </label>
 
                   <label className="flex items-center justify-between gap-4 cursor-pointer py-1">
                     <div>
-                      <p className="text-[14px] font-medium text-[#f5f5f7]">
+                      <p className="text-[14px] font-medium text-[#f0f7ff]">
                         {strings.settings.saveProgress}
                       </p>
                       <p className="text-[12.5px] text-[#86868b]">
@@ -423,7 +423,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="checkbox"
                       checked={settings.saveProgress}
                       onChange={(e) => patch({ saveProgress: e.target.checked })}
-                      className="w-5 h-5 accent-[#0a84ff] rounded cursor-pointer"
+                      className="w-5 h-5 accent-[#38bdf8] rounded cursor-pointer"
                     />
                   </label>
                 </div>
@@ -432,12 +432,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {activeTab === 'downloads' && (
               <>
-                <section className="p-5 sm:p-6 rounded-2xl bg-[#121216] border border-white/[0.08] space-y-4">
+                <section className="p-5 sm:p-6 rounded-2xl bg-[#0d1420] border border-white/[0.08] space-y-4">
                   <div className="flex items-start justify-between gap-3 flex-wrap">
                     <div className="flex items-start gap-3">
-                      <HardDrive className="w-5 h-5 text-[#0a84ff] mt-0.5 shrink-0" />
+                      <HardDrive className="w-5 h-5 text-[#38bdf8] mt-0.5 shrink-0" />
                       <div>
-                        <h2 className="text-[17px] font-semibold text-[#f5f5f7]">
+                        <h2 className="text-[17px] font-semibold text-[#f0f7ff]">
                           {strings.settings.storageSection}
                         </h2>
                         <p className="mt-0.5 text-[12.5px] text-[#86868b] flex items-center gap-1.5">
@@ -456,7 +456,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     </div>
 
                     {storageInfo && (
-                      <span className="text-[13px] font-semibold text-[#f5f5f7] tabular-nums">
+                      <span className="text-[13px] font-semibold text-[#f0f7ff] tabular-nums">
                         {formatQuotaBytes(storageInfo.usageBytes, lang)} /{' '}
                         {formatQuotaBytes(storageInfo.quotaBytes, lang)}
                       </span>
@@ -465,17 +465,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                   <div className="h-2.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
                     <div
-                      className="h-full rounded-full bg-[#0a84ff] transition-all duration-300"
+                      className="h-full rounded-full bg-[#38bdf8] transition-all duration-300"
                       style={{ width: `${usedPct}%` }}
                     />
                   </div>
                 </section>
 
-                <section className="p-5 sm:p-6 rounded-2xl bg-[#121216] border border-white/[0.08] space-y-5">
+                <section className="p-5 sm:p-6 rounded-2xl bg-[#0d1420] border border-white/[0.08] space-y-5">
                   <div>
                     <label
                       htmlFor="default-quality-select"
-                      className="block text-[13.5px] font-medium text-[#f5f5f7] mb-2"
+                      className="block text-[13.5px] font-medium text-[#f0f7ff] mb-2"
                     >
                       {strings.settings.defaultQuality}
                     </label>
@@ -489,8 +489,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             onClick={() => patch({ preferredQuality: q })}
                             className={`h-11 rounded-xl border text-[13.5px] font-semibold tabular-nums transition-colors cursor-pointer ${
                               active
-                                ? 'bg-[#0a84ff]/15 border-[#0a84ff] text-[#f5f5f7]'
-                                : 'bg-[#18181e] border-white/[0.07] text-[#a1a1a6] hover:text-[#f5f5f7]'
+                                ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-[#f0f7ff]'
+                                : 'bg-[#121c2c] border-white/[0.07] text-[#a1a1a6] hover:text-[#f0f7ff]'
                             }`}
                           >
                             {q}
@@ -502,9 +502,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                   <label className="flex items-center justify-between gap-4 cursor-pointer pt-2 border-t border-white/[0.06]">
                     <div className="flex items-start gap-3">
-                      <Wifi className="w-4 h-4 text-[#0a84ff] mt-1 shrink-0" />
+                      <Wifi className="w-4 h-4 text-[#38bdf8] mt-1 shrink-0" />
                       <div>
-                        <p className="text-[14px] font-medium text-[#f5f5f7]">
+                        <p className="text-[14px] font-medium text-[#f0f7ff]">
                           {strings.settings.wifiOnlyDownloads}
                         </p>
                         <p className="text-[12.5px] text-[#86868b]">
@@ -516,7 +516,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       type="checkbox"
                       checked={settings.wifiOnlyDownloads}
                       onChange={(e) => patch({ wifiOnlyDownloads: e.target.checked })}
-                      className="w-5 h-5 accent-[#0a84ff] rounded cursor-pointer"
+                      className="w-5 h-5 accent-[#38bdf8] rounded cursor-pointer"
                     />
                   </label>
                 </section>
@@ -525,10 +525,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {activeTab === 'appearance' && (
               <>
-                <section className="p-5 sm:p-6 rounded-2xl bg-[#121216] border border-white/[0.08] space-y-4">
+                <section className="p-5 sm:p-6 rounded-2xl bg-[#0d1420] border border-white/[0.08] space-y-4">
                   <div className="flex items-start gap-3">
-                    <LayoutGrid className="w-5 h-5 text-[#0a84ff] mt-0.5 shrink-0" />
-                    <h2 className="text-[17px] font-semibold text-[#f5f5f7]">
+                    <LayoutGrid className="w-5 h-5 text-[#38bdf8] mt-0.5 shrink-0" />
+                    <h2 className="text-[17px] font-semibold text-[#f0f7ff]">
                       {strings.settings.displaySection}
                     </h2>
                   </div>
@@ -548,8 +548,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           onClick={() => patch({ cardDensity: opt.id })}
                           className={`h-11 px-3.5 rounded-xl border text-[13px] font-medium transition-colors cursor-pointer ${
                             active
-                              ? 'bg-[#0a84ff]/15 border-[#0a84ff] text-[#f5f5f7]'
-                              : 'bg-[#18181e] border-white/[0.07] text-[#a1a1a6] hover:text-[#f5f5f7]'
+                              ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-[#f0f7ff]'
+                              : 'bg-[#121c2c] border-white/[0.07] text-[#a1a1a6] hover:text-[#f0f7ff]'
                           }`}
                         >
                           {opt.label}
@@ -559,23 +559,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
 
                   <label className="flex items-center justify-between gap-4 cursor-pointer pt-1">
-                    <span className="text-[14px] font-medium text-[#f5f5f7]">
+                    <span className="text-[14px] font-medium text-[#f0f7ff]">
                       {strings.settings.showRatings}
                     </span>
                     <input
                       type="checkbox"
                       checked={settings.showRatings}
                       onChange={(e) => patch({ showRatings: e.target.checked })}
-                      className="w-5 h-5 accent-[#0a84ff] rounded cursor-pointer"
+                      className="w-5 h-5 accent-[#38bdf8] rounded cursor-pointer"
                     />
                   </label>
                 </section>
 
-                <section className="p-5 sm:p-6 rounded-2xl bg-[#121216] border border-white/[0.08] space-y-5">
+                <section className="p-5 sm:p-6 rounded-2xl bg-[#0d1420] border border-white/[0.08] space-y-5">
                   <div className="flex items-start gap-3">
-                    <Smartphone className="w-5 h-5 text-[#0a84ff] mt-0.5 shrink-0" />
+                    <Smartphone className="w-5 h-5 text-[#38bdf8] mt-0.5 shrink-0" />
                     <div>
-                      <h2 className="text-[17px] font-semibold text-[#f5f5f7]">
+                      <h2 className="text-[17px] font-semibold text-[#f0f7ff]">
                         {strings.settings.mobileBarSection}
                       </h2>
                       <p className="mt-0.5 text-[13px] text-[#86868b]">
@@ -585,14 +585,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
 
                   <label className="flex items-center justify-between gap-4 cursor-pointer">
-                    <span className="text-[14px] font-medium text-[#f5f5f7]">
+                    <span className="text-[14px] font-medium text-[#f0f7ff]">
                       {strings.settings.enableMobileBar}
                     </span>
                     <input
                       type="checkbox"
                       checked={settings.mobileBarEnabled}
                       onChange={(e) => patch({ mobileBarEnabled: e.target.checked })}
-                      className="w-5 h-5 accent-[#0a84ff] rounded cursor-pointer"
+                      className="w-5 h-5 accent-[#38bdf8] rounded cursor-pointer"
                     />
                   </label>
 
@@ -617,8 +617,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                 onClick={() => patch({ mobileBarStyle: st.id })}
                                 className={`h-11 px-3.5 rounded-xl border text-[13px] font-medium transition-colors cursor-pointer ${
                                   active
-                                    ? 'bg-[#0a84ff]/15 border-[#0a84ff] text-[#f5f5f7]'
-                                    : 'bg-[#18181e] border-white/[0.07] text-[#a1a1a6] hover:text-[#f5f5f7]'
+                                    ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-[#f0f7ff]'
+                                    : 'bg-[#121c2c] border-white/[0.07] text-[#a1a1a6] hover:text-[#f0f7ff]'
                                 }`}
                               >
                                 {st.label}
@@ -673,14 +673,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                                   <span
                                     className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
                                       isEnabled
-                                        ? 'bg-[#0a84ff] border-[#0a84ff] text-white'
+                                        ? 'bg-[#38bdf8] border-[#38bdf8] text-white'
                                         : 'border-white/25'
                                     }`}
                                   >
                                     {isEnabled && <Check className="w-3.5 h-3.5" />}
                                   </span>
                                   <Icon className="w-4 h-4 text-[#d1d1d6] shrink-0" />
-                                  <span className="text-[13.5px] font-medium text-[#f5f5f7]">
+                                  <span className="text-[13.5px] font-medium text-[#f0f7ff]">
                                     {getDockItemLabel(id, lang)}
                                   </span>
                                 </button>
@@ -724,10 +724,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               <div
                                 key={id}
                                 className={`relative flex flex-col items-center justify-center gap-0.5 px-2.5 py-1.5 rounded-xl ${
-                                  i === 0 ? 'bg-[#0a84ff]/15 text-[#f5f5f7]' : 'text-[#8e8e93]'
+                                  i === 0 ? 'bg-[#38bdf8]/15 text-[#f0f7ff]' : 'text-[#8e8e93]'
                                 }`}
                               >
-                                <Icon className={`w-4 h-4 ${i === 0 ? 'text-[#0a84ff]' : ''}`} />
+                                <Icon className={`w-4 h-4 ${i === 0 ? 'text-[#38bdf8]' : ''}`} />
                                 {settings.mobileBarStyle === 'labeled' && (
                                   <span className="text-[10px] font-medium">
                                     {getDockItemLabel(id, lang)}
@@ -746,10 +746,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             {activeTab === 'data' && (
               <>
-                <section className="p-5 sm:p-6 rounded-2xl bg-[#121216] border border-white/[0.08] space-y-4">
+                <section className="p-5 sm:p-6 rounded-2xl bg-[#0d1420] border border-white/[0.08] space-y-4">
                   <div className="flex items-start justify-between gap-4 flex-wrap">
                     <div>
-                      <h2 className="text-[17px] font-semibold text-[#f5f5f7]">
+                      <h2 className="text-[17px] font-semibold text-[#f0f7ff]">
                         {strings.settings.pwaSection}
                       </h2>
                       <p className="mt-1 text-[13px] text-[#86868b]">
@@ -760,7 +760,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <button
                         type="button"
                         onClick={handleInstallPWA}
-                        className="h-10 px-5 rounded-xl bg-[#f5f5f7] hover:bg-white text-[#08080a] text-[13.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                        className="h-10 px-5 rounded-xl bg-[#f0f7ff] hover:bg-white text-[#06090f] text-[13.5px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                       >
                         <Download className="w-4 h-4" />
                         <span>{strings.settings.pwaInstallBtn}</span>
@@ -774,8 +774,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   )}
                 </section>
 
-                <section className="p-5 sm:p-6 rounded-2xl bg-[#121216] border border-white/[0.08] space-y-4">
-                  <h2 className="text-[17px] font-semibold text-[#f5f5f7]">
+                <section className="p-5 sm:p-6 rounded-2xl bg-[#0d1420] border border-white/[0.08] space-y-4">
+                  <h2 className="text-[17px] font-semibold text-[#f0f7ff]">
                     {strings.settings.dataSection}
                   </h2>
 
@@ -791,16 +791,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <button
                       type="button"
                       onClick={onExportBackup}
-                      className="h-10 px-4 rounded-xl bg-[#0a84ff]/15 hover:bg-[#0a84ff]/25 border border-[#0a84ff]/35 text-[#f5f5f7] text-[13px] font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      className="h-10 px-4 rounded-xl bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 border border-[#38bdf8]/35 text-[#f0f7ff] text-[13px] font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
                     >
-                      <Download className="w-4 h-4 text-[#0a84ff]" />
+                      <Download className="w-4 h-4 text-[#38bdf8]" />
                       <span>{strings.settings.exportBackup}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="h-10 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-[#f5f5f7] text-[13px] font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      className="h-10 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-[#f0f7ff] text-[13px] font-medium inline-flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Upload className="w-4 h-4" />
                       <span>{strings.settings.importBackup}</span>

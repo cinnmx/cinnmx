@@ -16,7 +16,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Download,
   Gauge,
   ListVideo,
   Loader2,
@@ -27,7 +26,6 @@ import {
   RefreshCw,
   RotateCcw,
   RotateCw,
-  Server,
   Volume2,
   VolumeX,
   WifiOff,
@@ -44,7 +42,7 @@ import {
   offlineLibrary,
   useOfflineLibrary,
 } from '../services/offlineLibrary';
-import { buildStreamUrl, getAnonymizedServerOptions } from '../services/playbackEngine';
+import { buildStreamUrl } from '../services/playbackEngine';
 import { episodeKey } from '../services/userLibrary';
 import type {
   AppLanguage,
@@ -72,12 +70,6 @@ interface CinemaPlayerProps {
     still?: string | null,
     offlineDownloadId?: string,
     arabicEpisodeUrl?: string
-  ) => void;
-  onDownloadCurrent: (
-    item: MediaItem,
-    season: number,
-    episode: number,
-    seasons: SeasonGroup[]
   ) => void;
   onNotify: (message: string) => void;
 }
@@ -185,18 +177,15 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   autoPlayNext = true,
   onClose,
   onChangeEpisode,
-  onDownloadCurrent,
   onNotify,
 }) => {
   const strings = getStrings(lang);
   const { item, season, episode, episodeTitle } = playback;
-  const serverOptions = useMemo(() => getAnonymizedServerOptions(lang), [lang]);
   const { completedDownloads, initialized: offlineInitialized } = useOfflineLibrary();
 
   const [seasons, setSeasons] = useState<SeasonGroup[]>(playback.seasons ?? []);
   const [drawerSeason, setDrawerSeason] = useState<number>(season);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [serverMenuOpen, setServerMenuOpen] = useState(false);
 
   // Detect offline downloaded package (either explicitly launched or matching completed ID when offline)
   const matchedOfflineId = useMemo(() => {
@@ -228,7 +217,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   const controlsHideTimer = useRef<number | null>(null);
 
   // Online stream & Arabic/Asian servers state
-  const [selectedSourceIndex, setSelectedSourceIndex] = useState<number>(preferredSourceIndex);
+  const [selectedSourceIndex] = useState<number>(preferredSourceIndex);
   const [resolving, setResolving] = useState(true);
   const [frameReady, setFrameReady] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -247,10 +236,6 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const watchedSet = useMemo(() => new Set(watchedEpisodeKeys), [watchedEpisodeKeys]);
-
-  useEffect(() => {
-    setSelectedSourceIndex(preferredSourceIndex);
-  }, [preferredSourceIndex]);
 
   useEffect(() => {
     if (item.isFeatureFilm) {
@@ -575,8 +560,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (serverMenuOpen) setServerMenuOpen(false);
-        else if (drawerOpen) setDrawerOpen(false);
+        if (drawerOpen) setDrawerOpen(false);
         else if (subMenuOpen) setSubMenuOpen(false);
         else if (speedMenuOpen) setSpeedMenuOpen(false);
         else onClose();
@@ -597,7 +581,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [drawerOpen, serverMenuOpen, subMenuOpen, speedMenuOpen, offlinePkg, lang, onClose]);
+  }, [drawerOpen, subMenuOpen, speedMenuOpen, offlinePkg, lang, onClose]);
 
   const bumpControls = useCallback(() => {
     setControlsVisible(true);
@@ -635,15 +619,6 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
     setReloadNonce((n) => n + 1);
     onNotify(strings.player.preparing);
   }, [offlinePkg, onNotify, strings.player.preparing]);
-
-  const handleSelectServer = (idx: number) => {
-    setServerMenuOpen(false);
-    setSelectedSourceIndex(idx);
-    setAttemptIndex(0);
-    setFrameReady(false);
-    const chosen = serverOptions.find((s) => s.index === idx);
-    if (chosen) onNotify(chosen.label);
-  };
 
   const toggleFullscreen = () => {
     const el = playerContainerRef.current;
@@ -760,10 +735,7 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
           {!item.isFeatureFilm && seasons.length > 0 && (
             <button
               type="button"
-              onClick={() => {
-                setServerMenuOpen(false);
-                setDrawerOpen((v) => !v);
-              }}
+              onClick={() => setDrawerOpen((v) => !v)}
               className={`h-9 px-3 rounded-full text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 drawerOpen
                   ? 'bg-white/25 text-white'
@@ -775,50 +747,16 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
             </button>
           )}
 
-          {!offlinePkg && (
+          {!unavailable && (streamUrl || directMp4Url || offlinePkg) && (
             <button
               type="button"
-              onClick={() => onDownloadCurrent(item, season, episode, seasons)}
-              title={strings.player.download}
-              aria-label={strings.player.download}
-              className="h-9 px-3 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#f5f5f7] text-[12.5px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={handleRestart}
+              title={strings.player.restart}
+              aria-label={strings.player.restart}
+              className="h-9 w-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#d1d1d6] hover:text-white inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
             >
-              <Download className="w-4 h-4" />
-              <span className="hidden md:inline">{strings.player.download}</span>
+              <RefreshCw className="w-4 h-4" />
             </button>
-          )}
-
-          {!unavailable && (streamUrl || directMp4Url || offlinePkg) && (
-            <>
-              <button
-                type="button"
-                onClick={handleRestart}
-                title={strings.player.restart}
-                aria-label={strings.player.restart}
-                className="h-9 w-9 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-[#d1d1d6] hover:text-white inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
-              >
-                <RefreshCw className="w-4 h-4" />
-              </button>
-
-              {!offlinePkg && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDrawerOpen(false);
-                    setServerMenuOpen((v) => !v);
-                  }}
-                  title={strings.player.switchServer}
-                  className={`h-9 px-3 rounded-full text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    serverMenuOpen
-                      ? 'bg-[#0a84ff] text-white'
-                      : 'bg-white/[0.08] hover:bg-white/[0.16] text-[#d1d1d6] hover:text-white'
-                  }`}
-                >
-                  <Server className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{strings.player.switchServer}</span>
-                </button>
-              )}
-            </>
           )}
         </div>
       </header>
@@ -1131,81 +1069,6 @@ export const CinemaPlayer: React.FC<CinemaPlayerProps> = ({
               </div>
             )}
           </>
-        )}
-
-        {/* Anonymized Server Switcher drawer */}
-        {serverMenuOpen && !offlinePkg && (
-          <aside
-            aria-label={strings.player.serversTitle}
-            className={`absolute inset-y-0 ${
-              lang === 'en' ? 'right-0 border-l' : 'left-0 border-r'
-            } z-30 w-full max-w-xs sm:max-w-sm apple-glass border-white/[0.12] flex flex-col shadow-2xl`}
-          >
-            <div className="p-4 border-b border-white/[0.08] flex items-center justify-between gap-3">
-              <h2 className="text-[15.5px] font-semibold text-[#f5f5f7]">
-                {strings.player.serversTitle}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setServerMenuOpen(false)}
-                aria-label={strings.detail.close}
-                className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.18] text-white flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-              {arabicServers.length > 0
-                ? arabicServers.map((srv, idx) => {
-                    const active = selectedArabicIdx === idx;
-                    return (
-                      <button
-                        key={`${srv.label}-${idx}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedArabicIdx(idx);
-                          setServerMenuOpen(false);
-                          onNotify(srv.label);
-                        }}
-                        className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[#0a84ff]/20 border border-[#0a84ff]/50 text-[#f5f5f7]'
-                            : 'bg-white/[0.04] hover:bg-white/[0.09] text-[#d1d1d6]'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="text-[13.5px] font-medium truncate">{srv.label}</p>
-                          <p className="text-[11px] text-[#86868b] mt-0.5">
-                            {srv.kind === 'mp4' ? 'MP4 Direct' : 'Stream Embed'}
-                          </p>
-                        </div>
-                        {active && <Check className="w-4 h-4 text-[#0a84ff] shrink-0" />}
-                      </button>
-                    );
-                  })
-                : serverOptions.map((opt) => {
-                    const active = selectedSourceIndex === opt.index;
-                    return (
-                      <button
-                        key={opt.index}
-                        type="button"
-                        onClick={() => handleSelectServer(opt.index)}
-                        className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[#0a84ff]/20 border border-[#0a84ff]/50 text-[#f5f5f7]'
-                            : 'bg-white/[0.04] hover:bg-white/[0.09] text-[#d1d1d6]'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <p className="text-[13.5px] font-medium truncate">{opt.label}</p>
-                          <p className="text-[11px] text-[#86868b] mt-0.5">{opt.badge}</p>
-                        </div>
-                        {active && <Check className="w-4 h-4 text-[#0a84ff] shrink-0" />}
-                      </button>
-                    );
-                  })}
-            </div>
-          </aside>
         )}
 
         {/* Slide-over Episodes drawer */}

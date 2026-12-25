@@ -61,7 +61,7 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
         <div className="pb-8 border-b border-white/[0.08] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
-            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#f5f5f7]">
+            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#f0f7ff]">
               {strings.watchlist.title}
             </h1>
             <p className="mt-2 text-[15px] text-[#a1a1a6]">{strings.watchlist.subtitle}</p>
@@ -79,8 +79,8 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
                   onClick={() => setFilter(tab.id)}
                   className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     filter === tab.id
-                      ? 'bg-[#2a2a2f] text-[#f5f5f7]'
-                      : 'text-[#86868b] hover:text-[#f5f5f7]'
+                      ? 'bg-[#2a2a2f] text-[#f0f7ff]'
+                      : 'text-[#86868b] hover:text-[#f0f7ff]'
                   }`}
                 >
                   {tab.label}
@@ -117,7 +117,7 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 mt-10">
         {watchlist.length > 0 && (
           <div className="flex items-center justify-between mb-6">
-            <h2 className="text-[20px] font-semibold text-[#f5f5f7]">
+            <h2 className="text-[20px] font-semibold text-[#f0f7ff]">
               {strings.watchlist.savedTitle}
               <span className="mx-2 text-[14px] font-normal text-[#86868b] tabular-nums">
                 · {filtered.length}
@@ -131,7 +131,7 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
             <div className="w-14 h-14 rounded-2xl bg-[#161619] border border-white/[0.08] flex items-center justify-center text-[#86868b] mb-5">
               <Bookmark className="w-6 h-6" strokeWidth={1.6} />
             </div>
-            <h2 className="text-xl font-semibold text-[#f5f5f7]">
+            <h2 className="text-xl font-semibold text-[#f0f7ff]">
               {strings.watchlist.emptyTitle}
             </h2>
             <p className="mt-2 text-[14.5px] text-[#86868b] leading-relaxed">
@@ -140,7 +140,7 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
             <button
               type="button"
               onClick={onExplore}
-              className="mt-7 h-11 px-7 rounded-xl bg-[#f5f5f7] hover:bg-white text-[#08080a] text-[14px] font-semibold transition-colors cursor-pointer"
+              className="mt-7 h-11 px-7 rounded-xl bg-[#f0f7ff] hover:bg-white text-[#06090f] text-[14px] font-semibold transition-colors cursor-pointer"
             >
               {strings.watchlist.explore}
             </button>
@@ -151,7 +151,7 @@ export const WatchlistView: React.FC<WatchlistViewProps> = ({
             <button
               type="button"
               onClick={() => setFilter('all')}
-              className="mt-4 text-sm text-[#0a84ff] hover:underline cursor-pointer"
+              className="mt-4 text-sm text-[#38bdf8] hover:underline cursor-pointer"
             >
               {strings.watchlist.showAllSaved}
             </button>

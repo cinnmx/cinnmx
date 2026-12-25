@@ -63,7 +63,7 @@ export const PWABanner: React.FC<PWABannerProps> = ({
       {!isOnline && (
         <div
           role="status"
-          className="fixed top-16 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-[65] px-4 py-2 rounded-full bg-amber-500/95 text-[#08080a] text-[12.5px] font-semibold flex items-center justify-center gap-2 shadow-xl"
+          className="fixed top-16 inset-x-3 sm:inset-x-auto sm:left-1/2 sm:-translate-x-1/2 z-[65] px-4 py-2 rounded-full bg-amber-500/95 text-[#06090f] text-[12.5px] font-semibold flex items-center justify-center gap-2 shadow-xl"
         >
           <WifiOff className="w-3.5 h-3.5 shrink-0" />
           <span>{strings.pwa.offlineBanner}</span>
@@ -76,20 +76,20 @@ export const PWABanner: React.FC<PWABannerProps> = ({
           className={`fixed inset-x-3 ${bottomOffsetClass} md:hidden z-[45] rounded-2xl apple-glass-soft border border-white/[0.14] p-3.5 shadow-[0_18px_40px_-10px_rgba(0,0,0,0.85)]`}
         >
           <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-xl bg-[#0a84ff]/15 border border-[#0a84ff]/30 flex items-center justify-center shrink-0 text-[#0a84ff]">
+            <div className="w-11 h-11 rounded-xl bg-[#38bdf8]/15 border border-[#38bdf8]/30 flex items-center justify-center shrink-0 text-[#38bdf8]">
               <Smartphone className="w-5 h-5" />
             </div>
 
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
-                <h2 className="text-[14px] font-semibold text-[#f5f5f7] leading-snug">
+                <h2 className="text-[14px] font-semibold text-[#f0f7ff] leading-snug">
                   {strings.pwa.bannerTitle}
                 </h2>
                 <button
                   type="button"
                   onClick={handleDismiss}
                   aria-label={strings.pwa.later}
-                  className="w-8 h-8 -mt-1 -ml-1 rounded-full hover:bg-white/[0.08] text-[#86868b] hover:text-[#f5f5f7] flex items-center justify-center shrink-0 cursor-pointer"
+                  className="w-8 h-8 -mt-1 -ml-1 rounded-full hover:bg-white/[0.08] text-[#86868b] hover:text-[#f0f7ff] flex items-center justify-center shrink-0 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -102,7 +102,7 @@ export const PWABanner: React.FC<PWABannerProps> = ({
                 <button
                   type="button"
                   onClick={handleInstallClick}
-                  className="h-9 px-4 rounded-xl bg-[#f5f5f7] hover:bg-white text-[#08080a] text-[12.5px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="h-9 px-4 rounded-xl bg-[#f0f7ff] hover:bg-white text-[#06090f] text-[12.5px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   {isIOS && !canInstallNative ? (
                     <Share className="w-3.5 h-3.5" />
@@ -117,7 +117,7 @@ export const PWABanner: React.FC<PWABannerProps> = ({
                 <button
                   type="button"
                   onClick={handleDismiss}
-                  className="h-9 px-3 rounded-xl text-[12.5px] font-medium text-[#a1a1a6] hover:text-[#f5f5f7] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="h-9 px-3 rounded-xl text-[12.5px] font-medium text-[#a1a1a6] hover:text-[#f0f7ff] hover:bg-white/[0.06] transition-colors cursor-pointer"
                 >
                   {strings.pwa.later}
                 </button>
@@ -140,14 +140,14 @@ export const PWABanner: React.FC<PWABannerProps> = ({
             className="w-full max-w-md rounded-2xl bg-[#141418] border border-white/[0.12] p-5 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-[16px] font-semibold text-[#f5f5f7]">
+              <h3 className="text-[16px] font-semibold text-[#f0f7ff]">
                 {strings.pwa.iosGuideTitle}
               </h3>
               <button
                 type="button"
                 onClick={() => setShowGuideModal(false)}
                 aria-label={strings.detail.close}
-                className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[#f5f5f7] flex items-center justify-center cursor-pointer"
+                className="w-9 h-9 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[#f0f7ff] flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

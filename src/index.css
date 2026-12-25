@@ -6,21 +6,22 @@
   --font-latin: "Plus Jakarta Sans", "IBM Plex Sans Arabic", -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
-  --color-obsidian: #08080a;
-  --color-carbon: #121215;
-  --color-surface: #1c1c1f;
-  --color-surface-elevated: #242428;
-  --color-ink: #f5f5f7;
-  --color-ink-secondary: #a1a1a6;
-  --color-ink-muted: #86868b;
-  --color-accent: #0a84ff;
+  --color-obsidian: #06090f;
+  --color-carbon: #0d1420;
+  --color-surface: #141e2e;
+  --color-surface-elevated: #1c283d;
+  --color-ink: #f0f7ff;
+  --color-ink-secondary: #9fb7cf;
+  --color-ink-muted: #7c94ad;
+  --color-accent: #38bdf8;
+  --color-ice: #7dd3fc;
   --color-gold: #f5c518;
 }
 
 @layer base {
   html {
-    background-color: #08080a;
-    color: #f5f5f7;
+    background-color: #06090f;
+    color: #f0f7ff;
     font-family: var(--font-sans);
     scroll-behavior: smooth;
     color-scheme: dark;
@@ -30,8 +31,12 @@
   }
 
   body {
-    background-color: #08080a;
-    color: #f5f5f7;
+    background-color: #06090f;
+    background-image:
+      radial-gradient(ellipse 80% 45% at 50% -10%, rgba(56, 189, 248, 0.12), transparent 65%),
+      radial-gradient(ellipse 60% 35% at 88% 12%, rgba(125, 211, 252, 0.07), transparent 60%);
+    background-attachment: fixed;
+    color: #f0f7ff;
     overflow-x: clip;
     min-height: 100dvh;
     letter-spacing: 0.005em;
@@ -43,36 +48,36 @@
   }
 
   :focus-visible {
-    outline: 2px solid #0a84ff;
+    outline: 2px solid #38bdf8;
     outline-offset: 2px;
   }
 }
 
-/* Soft frosted glass surfaces optimized for 60fps compositing */
+/* Frosted winter glass surfaces optimized for 60fps compositing */
 .apple-glass {
-  background: rgba(18, 18, 22, 0.8);
+  background: rgba(11, 18, 29, 0.84);
   backdrop-filter: saturate(160%) blur(16px);
   -webkit-backdrop-filter: saturate(160%) blur(16px);
 }
 
 .apple-glass-soft {
-  background: rgba(20, 20, 25, 0.82);
+  background: rgba(13, 20, 32, 0.84);
   backdrop-filter: saturate(165%) blur(16px);
   -webkit-backdrop-filter: saturate(165%) blur(16px);
   box-shadow:
-    0 18px 46px -14px rgba(0, 0, 0, 0.72),
-    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    0 18px 46px -14px rgba(2, 6, 23, 0.78),
+    inset 0 1px 0 rgba(186, 230, 253, 0.11);
 }
 
 .apple-glass-button {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(186, 230, 253, 0.11);
   backdrop-filter: saturate(150%) blur(14px);
   -webkit-backdrop-filter: saturate(150%) blur(14px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(224, 242, 254, 0.12);
 }
 
 .apple-glass-button:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(186, 230, 253, 0.2);
 }
 
 .shelf-optimize {
@@ -80,7 +85,7 @@
   contain-intrinsic-size: auto 340px;
 }
 
-/* Hide scrollbars cleanly for horizontal Apple shelves */
+/* Hide scrollbars cleanly for horizontal shelves */
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -110,13 +115,13 @@
   }
 }
 
-/* Subtle top-10 editorial outline numeral */
+/* Subtle top-10 editorial frost outline numeral */
 .top-rank-num {
   font-family: var(--font-latin);
   font-variant-numeric: tabular-nums;
   line-height: 0.85;
   letter-spacing: -0.05em;
-  background: linear-gradient(180deg, rgba(245, 245, 247, 0.94) 0%, rgba(245, 245, 247, 0.26) 100%);
+  background: linear-gradient(180deg, rgba(224, 242, 254, 0.96) 0%, rgba(125, 211, 252, 0.28) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -135,7 +140,7 @@
 .skeleton-shimmer {
   position: relative;
   overflow: hidden;
-  background-color: #161619;
+  background-color: #0e1624;
 }
 
 .skeleton-shimmer::after {
@@ -145,10 +150,34 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.045) 50%,
+    rgba(186, 230, 253, 0.06) 50%,
     transparent 100%
   );
   animation: cinema-shimmer 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+/* Winter snowfall atmosphere */
+@keyframes snowfall-fall {
+  0% {
+    transform: translate3d(0, -16px, 0);
+  }
+  50% {
+    transform: translate3d(var(--snow-drift, 18px), 52vh, 0);
+  }
+  100% {
+    transform: translate3d(calc(var(--snow-drift, 18px) * -0.5), 104vh, 0);
+  }
+}
+
+.snowflake-dot {
+  position: fixed;
+  top: -12px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(240, 249, 255, 0.95) 0%, rgba(186, 230, 253, 0.35) 70%, transparent 100%);
+  will-change: transform;
+  animation-name: snowfall-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -157,5 +186,8 @@
   }
   .skeleton-shimmer::after {
     animation: none;
+  }
+  .snowfall-layer {
+    display: none;
   }
 }

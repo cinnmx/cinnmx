@@ -757,6 +757,7 @@ export interface HomeCatalogData {
   topTen: MediaItem[];
   arabicWorks: MediaItem[];
   asianDramas: MediaItem[];
+  winterPicks: MediaItem[];
   featuredSeries: MediaItem[];
   latestMovies: MediaItem[];
   spotlightItem: MediaItem | null;
@@ -783,12 +784,13 @@ export function getInstantHomeCatalog(): HomeCatalogData {
       ...snap,
       arabicWorks: snap.arabicWorks ?? [],
       asianDramas: snap.asianDramas ?? [],
+      winterPicks: snap.winterPicks && snap.winterPicks.length > 0 ? snap.winterPicks : CURATED_WINTER_ITEMS,
     };
   }
 
   const series = CURATED_LATEST_SERIES;
   const movies = CURATED_FALLBACK_MOVIES;
-  const heroItems = [series[0], movies[0], series[1], movies[1], series[2], movies[2]].filter(Boolean);
+  const heroItems = [CURATED_WINTER_ITEMS[0], series[0], movies[0], CURATED_WINTER_ITEMS[3], series[1], movies[1]].filter(Boolean);
   const trendingNow: MediaItem[] = [];
   for (let i = 0; i < Math.max(series.length, movies.length); i++) {
     if (series[i]) trendingNow.push(series[i]);
@@ -804,13 +806,14 @@ export function getInstantHomeCatalog(): HomeCatalogData {
     topTen,
     arabicWorks: [],
     asianDramas: [],
+    winterPicks: CURATED_WINTER_ITEMS,
     featuredSeries: series,
     latestMovies: movies,
-    spotlightItem: series[3] ?? series[0] ?? movies[0] ?? null,
+    spotlightItem: CURATED_WINTER_ITEMS[2] ?? series[3] ?? series[0] ?? movies[0] ?? null,
     animeSpotlight: [],
     topRatedSeries: [...series].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)),
     acclaimedMovies: [...movies].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0)),
-    allPool: [...series, ...movies],
+    allPool: [...CURATED_WINTER_ITEMS, ...series, ...movies],
   };
 }
 
@@ -929,6 +932,7 @@ export async function loadHomeCatalog(): Promise<HomeCatalogData> {
     const mergedAnime = dedupeByImdbOrTitle([...animeAniList, ...animeExtra]);
 
     const allPool = dedupeByImdbOrTitle([
+      ...CURATED_WINTER_ITEMS,
       ...heroItems,
       ...arabicWorks,
       ...asianDramas,
@@ -945,6 +949,7 @@ export async function loadHomeCatalog(): Promise<HomeCatalogData> {
       topTen: topTen.length > 0 ? topTen : featuredSeries.slice(0, 10),
       arabicWorks: arabicWorks.slice(0, 24),
       asianDramas: asianDramas.slice(0, 24),
+      winterPicks: CURATED_WINTER_ITEMS,
       featuredSeries: featuredSeries.length > 0 ? featuredSeries : hotSeriesRaw.slice(0, 20),
       latestMovies,
       spotlightItem,
@@ -1714,7 +1719,7 @@ export async function fetchMediaByUid(uid: string): Promise<MediaItem | null> {
   const clean = decodeURIComponent(uid).trim();
   if (!clean) return null;
 
-  const curatedHit = [...CURATED_LATEST_SERIES, ...CURATED_FALLBACK_MOVIES].find(
+  const curatedHit = [...CURATED_WINTER_ITEMS, ...CURATED_LATEST_SERIES, ...CURATED_FALLBACK_MOVIES].find(
     (item) => item.uid === clean
   );
   if (curatedHit) return curatedHit;
@@ -2196,5 +2201,230 @@ export const CURATED_FALLBACK_MOVIES: MediaItem[] = [
     playId: 27205,
     trailerKey: 'YoHD9XEInc0',
     popularity: 93,
+  },
+];
+
+export const CURATED_WINTER_ITEMS: MediaItem[] = [
+  {
+    uid: 'mv-tt1663202',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'The Revenant',
+    overview:
+      'في برية أمريكا المتجمدة عام 1823، يقاتل صائد فراء للبقاء حياً والانتقام وسط الثلوج القاسية بعد أن تُرك وحيداً ليواجه الموت.',
+    poster: 'https://images.metahub.space/poster/medium/tt1663202/img',
+    backdrop: 'https://images.metahub.space/background/large/tt1663202/img',
+    logo: 'https://images.metahub.space/logo/medium/tt1663202/img',
+    year: '2015',
+    rating: 8.0,
+    runtimeMinutes: 156,
+    genres: ['أكشن', 'مغامرة', 'دراما'],
+    imdbId: 'tt1663202',
+    playId: 281957,
+    popularity: 96,
+  },
+  {
+    uid: 'mv-tt4729430',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'Klaus',
+    overview:
+      'ساعي بريد أناني يُنقل إلى بلدة ثلجية كئيبة في أقصى الشمال، وهناك يلتقي بصانع ألعاب منعزل لتبدأ صداقة دافئة تعيد البهجة للمدينة.',
+    poster: 'https://images.metahub.space/poster/medium/tt4729430/img',
+    backdrop: 'https://images.metahub.space/background/large/tt4729430/img',
+    logo: 'https://images.metahub.space/logo/medium/tt4729430/img',
+    year: '2019',
+    rating: 8.2,
+    runtimeMinutes: 96,
+    genres: ['رسوم متحركة', 'مغامرة', 'كوميديا'],
+    imdbId: 'tt4729430',
+    playId: 508965,
+    popularity: 95,
+  },
+  {
+    uid: 'sr-tt2802850',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'Fargo',
+    overview:
+      'سلسلة أنثولوجيا من الجريمة والكوميديا السوداء تدور أحداثها وسط شتاء مينيسوتا القارس، حيث تقود صدف غريبة إلى فوضى دموية.',
+    poster: 'https://images.metahub.space/poster/medium/tt2802850/img',
+    backdrop: 'https://images.metahub.space/background/large/tt2802850/img',
+    logo: 'https://images.metahub.space/logo/medium/tt2802850/img',
+    year: '2024',
+    rating: 8.9,
+    runtimeMinutes: 54,
+    genres: ['جريمة', 'دراما', 'إثارة'],
+    imdbId: 'tt2802850',
+    playId: 60622,
+    network: 'FX',
+    status: 'مستمر',
+    popularity: 95,
+  },
+  {
+    uid: 'mv-tt3460252',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'The Hateful Eight',
+    overview:
+      'خلال عاصفة ثلجية شديدة في وايومنغ، يلجأ ثمانية غرباء ذوي ماضٍ مظلم إلى كوخ جبلي معزول لتشتعل الخيانات والتوتر.',
+    poster: 'https://images.metahub.space/poster/medium/tt3460252/img',
+    backdrop: 'https://images.metahub.space/background/large/tt3460252/img',
+    logo: 'https://images.metahub.space/logo/medium/tt3460252/img',
+    year: '2015',
+    rating: 7.8,
+    runtimeMinutes: 168,
+    genres: ['جريمة', 'دراما', 'غموض'],
+    imdbId: 'tt3460252',
+    playId: 273248,
+    popularity: 94,
+  },
+  {
+    uid: 'mv-tt5362988',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'Wind River',
+    overview:
+      'يستعين عميل مخضرم للحياة البرية بمحققة شابة من مكتب التحقيقات الفيدرالي لكشف لغز جريمة قتل غامضة في سهول الثلج القاسية.',
+    poster: 'https://images.metahub.space/poster/medium/tt5362988/img',
+    backdrop: 'https://images.metahub.space/background/large/tt5362988/img',
+    logo: 'https://images.metahub.space/logo/medium/tt5362988/img',
+    year: '2017',
+    rating: 7.7,
+    runtimeMinutes: 107,
+    genres: ['جريمة', 'دراما', 'غموض'],
+    imdbId: 'tt5362988',
+    playId: 395834,
+    popularity: 93,
+  },
+  {
+    uid: 'mv-tt2278388',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'The Grand Budapest Hotel',
+    overview:
+      'مغامرة بصرية ساحرة في فندق جبال الألب المغطاة بالثلوج، تروي قصة بواب شهير وتلميذه بعد سرقة لوحة نفيسة.',
+    poster: 'https://images.metahub.space/poster/medium/tt2278388/img',
+    backdrop: 'https://images.metahub.space/background/large/tt2278388/img',
+    logo: 'https://images.metahub.space/logo/medium/tt2278388/img',
+    year: '2014',
+    rating: 8.1,
+    runtimeMinutes: 99,
+    genres: ['كوميديا', 'مغامرة', 'جريمة'],
+    imdbId: 'tt2278388',
+    playId: 120467,
+    popularity: 92,
+  },
+  {
+    uid: 'mv-tt0084787',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'The Thing',
+    overview:
+      'في محطة أبحاث معزولة وسط القطب الجنوبي المتجمد، يواجه فريق من العلماء كائناً فضائياً غامضاً يتنكر في هيئة أي شخص.',
+    poster: 'https://images.metahub.space/poster/medium/tt0084787/img',
+    backdrop: 'https://images.metahub.space/background/large/tt0084787/img',
+    logo: 'https://images.metahub.space/logo/medium/tt0084787/img',
+    year: '1982',
+    rating: 8.2,
+    runtimeMinutes: 109,
+    genres: ['رعب', 'غموض', 'خيال علمي'],
+    imdbId: 'tt0084787',
+    playId: 1091,
+    popularity: 92,
+  },
+  {
+    uid: 'mv-tt1706620',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'Snowpiercer',
+    overview:
+      'بعد فشل تجربة مناخية غطّت الأرض بالجليد، يصبح قطار عملاق يدور بلا توقف حول العالم آخر ملاذ للبشرية المشتتة.',
+    poster: 'https://images.metahub.space/poster/medium/tt1706620/img',
+    backdrop: 'https://images.metahub.space/background/large/tt1706620/img',
+    logo: 'https://images.metahub.space/logo/medium/tt1706620/img',
+    year: '2013',
+    rating: 7.1,
+    runtimeMinutes: 126,
+    genres: ['أكشن', 'دراما', 'خيال علمي'],
+    imdbId: 'tt1706620',
+    playId: 110415,
+    popularity: 91,
+  },
+  {
+    uid: 'mv-tt2294629',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'Frozen',
+    overview:
+      'عندما تغرق مملكة أرينديل في شتاء أبدي قارس، تخوض الأميرة آنا رحلة ثلجية برفقة كريستوف للبحث عن شقيقتها إلسا.',
+    poster: 'https://images.metahub.space/poster/medium/tt2294629/img',
+    backdrop: 'https://images.metahub.space/background/large/tt2294629/img',
+    logo: 'https://images.metahub.space/logo/medium/tt2294629/img',
+    year: '2013',
+    rating: 7.4,
+    runtimeMinutes: 102,
+    genres: ['رسوم متحركة', 'مغامرة', 'فانتازيا'],
+    imdbId: 'tt2294629',
+    playId: 109445,
+    popularity: 91,
+  },
+  {
+    uid: 'mv-tt0363771',
+    kind: 'movie',
+    isFeatureFilm: true,
+    title: 'The Chronicles of Narnia',
+    overview:
+      'يعبر أربعة أشقاء خزانة سحرية إلى أرض نارنيا المكسوة بالثلوج الأبدية، لينضموا إلى معركة تحريرها من الساحرة البيضاء.',
+    poster: 'https://images.metahub.space/poster/medium/tt0363771/img',
+    backdrop: 'https://images.metahub.space/background/large/tt0363771/img',
+    logo: 'https://images.metahub.space/logo/medium/tt0363771/img',
+    year: '2005',
+    rating: 6.9,
+    runtimeMinutes: 143,
+    genres: ['مغامرة', 'فانتازيا', 'عائلي'],
+    imdbId: 'tt0363771',
+    playId: 411,
+    popularity: 90,
+  },
+  {
+    uid: 'sr-tt11280740',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'Severance',
+    overview:
+      'وسط أجواء شتوية باردة ومبنى معزول، يخضع موظفو شركة غامضة لعملية تفصل ذكريات عملهم تماماً عن حياتهم الشخصية.',
+    poster: 'https://images.metahub.space/poster/medium/tt11280740/img',
+    backdrop: 'https://images.metahub.space/background/large/tt11280740/img',
+    logo: 'https://images.metahub.space/logo/medium/tt11280740/img',
+    year: '2025',
+    rating: 8.7,
+    runtimeMinutes: 50,
+    genres: ['خيال علمي', 'إثارة', 'غموض'],
+    imdbId: 'tt11280740',
+    playId: 95396,
+    network: 'Apple TV+',
+    status: 'مستمر',
+    popularity: 97,
+  },
+  {
+    uid: 'sr-tt2356777',
+    kind: 'series',
+    isFeatureFilm: false,
+    title: 'True Detective',
+    overview:
+      'دراما بوليسية عميقة ومظلمة تتبع محققين في قضايا اختفاء وجرائم معقدة بين ضباب الغابات وليالي الشتاء القطبية.',
+    poster: 'https://images.metahub.space/poster/medium/tt2356777/img',
+    backdrop: 'https://images.metahub.space/background/large/tt2356777/img',
+    logo: 'https://images.metahub.space/logo/medium/tt2356777/img',
+    year: '2024',
+    rating: 8.9,
+    runtimeMinutes: 60,
+    genres: ['جريمة', 'دراما', 'غموض'],
+    imdbId: 'tt2356777',
+    playId: 46648,
+    network: 'HBO',
+    status: 'مستمر',
+    popularity: 95,
   },
 ];

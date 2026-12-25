@@ -31,7 +31,7 @@ export const SpotlightBanner: React.FC<SpotlightBannerProps> = ({
 
   return (
     <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
-      <div className="relative rounded-3xl overflow-hidden bg-[#121215] ring-1 ring-white/[0.08] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.75)] min-h-[360px] sm:min-h-[430px] lg:min-h-[470px] flex items-end">
+      <div className="relative rounded-3xl overflow-hidden bg-[#0d1420] ring-1 ring-white/[0.08] shadow-[0_24px_60px_-20px_rgba(0,0,0,0.75)] min-h-[360px] sm:min-h-[430px] lg:min-h-[470px] flex items-end">
         <div className="absolute inset-0">
           <MediaImage
             src={item.backdrop || item.poster}
@@ -40,12 +40,12 @@ export const SpotlightBanner: React.FC<SpotlightBannerProps> = ({
             className="w-full h-full"
             imgClassName="object-cover object-center sm:object-[center_20%]"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#08080a] via-[#08080a]/50 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#06090f] via-[#06090f]/50 to-transparent" />
           <div
             className={`absolute inset-0 ${
               lang === 'en'
-                ? 'bg-gradient-to-r from-[#08080a]/90 via-[#08080a]/45 to-transparent'
-                : 'bg-gradient-to-l from-[#08080a]/90 via-[#08080a]/45 to-transparent'
+                ? 'bg-gradient-to-r from-[#06090f]/90 via-[#06090f]/45 to-transparent'
+                : 'bg-gradient-to-l from-[#06090f]/90 via-[#06090f]/45 to-transparent'
             }`}
           />
         </div>
@@ -60,12 +60,12 @@ export const SpotlightBanner: React.FC<SpotlightBannerProps> = ({
             title={item.title}
             as="h2"
             className="max-h-14 sm:max-h-20 max-w-[240px] sm:max-w-[340px]"
-            headingClassName="text-2xl sm:text-4xl font-bold tracking-tight text-[#f5f5f7] leading-tight text-balance"
+            headingClassName="text-2xl sm:text-4xl font-bold tracking-tight text-[#f0f7ff] leading-tight text-balance"
           />
 
           <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px] text-[#c7c7cc] tabular-nums">
             {showRatings && item.rating !== null && (
-              <span className="inline-flex items-center gap-1 font-medium text-[#f5f5f7]">
+              <span className="inline-flex items-center gap-1 font-medium text-[#f0f7ff]">
                 <Star className="w-3.5 h-3.5 fill-[#f5c518] text-[#f5c518]" aria-hidden="true" />
                 {item.rating.toFixed(1)}
               </span>
@@ -95,7 +95,7 @@ export const SpotlightBanner: React.FC<SpotlightBannerProps> = ({
             <button
               type="button"
               onClick={() => onPlay(item)}
-              className="h-10 sm:h-11 px-6 rounded-2xl bg-[#f5f5f7] hover:bg-white active:scale-[0.98] text-[#08080a] text-[14px] font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-10 sm:h-11 px-6 rounded-2xl bg-[#f0f7ff] hover:bg-white active:scale-[0.98] text-[#06090f] text-[14px] font-semibold inline-flex items-center gap-2 transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
               <span>{strings.hero.watchNow}</span>
@@ -103,7 +103,7 @@ export const SpotlightBanner: React.FC<SpotlightBannerProps> = ({
             <button
               type="button"
               onClick={() => onSelect(item)}
-              className="h-10 sm:h-11 px-5 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f5f5f7] text-[14px] font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="h-10 sm:h-11 px-5 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f0f7ff] text-[14px] font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               {strings.hero.details}
             </button>
@@ -112,7 +112,7 @@ export const SpotlightBanner: React.FC<SpotlightBannerProps> = ({
                 type="button"
                 onClick={() => onDownload(item)}
                 aria-label={strings.hero.download}
-                className="h-10 sm:h-11 w-10 sm:w-11 rounded-xl apple-glass-button text-[#f5f5f7] inline-flex items-center justify-center shrink-0 cursor-pointer"
+                className="h-10 sm:h-11 w-10 sm:w-11 rounded-xl apple-glass-button text-[#f0f7ff] inline-flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <Download className="w-4 h-4" strokeWidth={1.9} />
               </button>
@@ -121,7 +121,7 @@ export const SpotlightBanner: React.FC<SpotlightBannerProps> = ({
               type="button"
               onClick={() => onToggleWatchlist(item)}
               aria-label={inWatchlist ? strings.hero.removeWatchlist : strings.hero.addWatchlist}
-              className="h-10 sm:h-11 w-10 sm:w-11 rounded-xl apple-glass-button text-[#f5f5f7] inline-flex items-center justify-center shrink-0 cursor-pointer"
+              className="h-10 sm:h-11 w-10 sm:w-11 rounded-xl apple-glass-button text-[#f0f7ff] inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
               {inWatchlist ? (
                 <Check className="w-4 h-4" strokeWidth={2.2} />

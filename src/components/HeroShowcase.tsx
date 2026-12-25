@@ -54,7 +54,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
   if (!current) {
     return (
       <section className="relative w-full h-[78vh] min-h-[520px] max-h-[860px] bg-[#0e0e11] skeleton-shimmer">
-        <div className="absolute inset-0 bg-gradient-to-t from-[#08080a] via-transparent to-black/40" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#06090f] via-transparent to-black/40" />
       </section>
     );
   }
@@ -72,7 +72,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
       aria-label={strings.hero.featured}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="relative w-full h-[80vh] sm:h-[84vh] min-h-[540px] max-h-[880px] overflow-hidden bg-[#08080a]"
+      className="relative w-full h-[80vh] sm:h-[84vh] min-h-[540px] max-h-[880px] overflow-hidden bg-[#06090f]"
     >
       {/* Crossfading widescreen backdrop stack */}
       {items.map((slide, idx) => {
@@ -103,14 +103,14 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
       {/* Measured cinematic contrast scrims */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 z-[2] bg-gradient-to-t from-[#08080a] via-[#08080a]/50 to-[#08080a]/15"
+        className="absolute inset-0 z-[2] bg-gradient-to-t from-[#06090f] via-[#06090f]/50 to-[#06090f]/15"
       />
       <div
         aria-hidden="true"
         className={`absolute inset-0 z-[2] ${
           lang === 'en'
-            ? 'bg-gradient-to-r from-[#08080a]/88 via-[#08080a]/35 to-transparent'
-            : 'bg-gradient-to-l from-[#08080a]/88 via-[#08080a]/35 to-transparent'
+            ? 'bg-gradient-to-r from-[#06090f]/88 via-[#06090f]/35 to-transparent'
+            : 'bg-gradient-to-l from-[#06090f]/88 via-[#06090f]/35 to-transparent'
         }`}
       />
 
@@ -150,12 +150,12 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               title={current.title}
               as="h1"
               className="max-h-16 sm:max-h-24 lg:max-h-28 max-w-[270px] sm:max-w-[400px] lg:max-w-[460px]"
-              headingClassName="text-3xl sm:text-5xl lg:text-[56px] font-bold tracking-tight text-[#f5f5f7] leading-[1.08] text-balance"
+              headingClassName="text-3xl sm:text-5xl lg:text-[56px] font-bold tracking-tight text-[#f0f7ff] leading-[1.08] text-balance"
             />
 
             <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] sm:text-[14px] text-[#d1d1d6] tabular-nums">
               {showRatings && current.rating !== null && (
-                <span className="inline-flex items-center gap-1 font-semibold text-[#f5f5f7]">
+                <span className="inline-flex items-center gap-1 font-semibold text-[#f0f7ff]">
                   <Star className="w-3.5 h-3.5 fill-[#f5c518] text-[#f5c518]" aria-hidden="true" />
                   {current.rating.toFixed(1)}
                 </span>
@@ -181,7 +181,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               <button
                 type="button"
                 onClick={() => onPlay(current)}
-                className="h-11 sm:h-12 px-6 sm:px-7 rounded-2xl bg-[#f5f5f7] hover:bg-white active:scale-[0.98] text-[#08080a] text-[14.5px] sm:text-[15px] font-semibold inline-flex items-center gap-2.5 shadow-[0_12px_28px_-8px_rgba(255,255,255,0.28)] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-11 sm:h-12 px-6 sm:px-7 rounded-2xl bg-[#f0f7ff] hover:bg-white active:scale-[0.98] text-[#06090f] text-[14.5px] sm:text-[15px] font-semibold inline-flex items-center gap-2.5 shadow-[0_12px_28px_-8px_rgba(255,255,255,0.28)] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>{strings.hero.watchNow}</span>
@@ -190,7 +190,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
               <button
                 type="button"
                 onClick={() => onSelect(current)}
-                className="h-11 sm:h-12 px-5 sm:px-6 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f5f5f7] text-[14.5px] sm:text-[15px] font-medium inline-flex items-center gap-2 transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-11 sm:h-12 px-5 sm:px-6 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f0f7ff] text-[14.5px] sm:text-[15px] font-medium inline-flex items-center gap-2 transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Info className="w-4 h-4" />
                 <span>{strings.hero.details}</span>
@@ -201,7 +201,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                 onClick={() => onDownload(current)}
                 aria-label={strings.hero.download}
                 title={strings.hero.download}
-                className="h-11 sm:h-12 w-11 sm:w-12 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f5f5f7] inline-flex items-center justify-center transition-all duration-150 shrink-0 cursor-pointer"
+                className="h-11 sm:h-12 w-11 sm:w-12 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f0f7ff] inline-flex items-center justify-center transition-all duration-150 shrink-0 cursor-pointer"
               >
                 <Download className="w-4 h-4" strokeWidth={1.9} />
               </button>
@@ -210,10 +210,10 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                 type="button"
                 onClick={() => onToggleWatchlist(current)}
                 aria-label={isSaved ? strings.hero.removeWatchlist : strings.hero.addWatchlist}
-                className="h-11 sm:h-12 w-11 sm:w-12 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f5f5f7] inline-flex items-center justify-center transition-all duration-150 shrink-0 cursor-pointer"
+                className="h-11 sm:h-12 w-11 sm:w-12 rounded-2xl apple-glass-button active:scale-[0.98] text-[#f0f7ff] inline-flex items-center justify-center transition-all duration-150 shrink-0 cursor-pointer"
               >
                 {isSaved ? (
-                  <Check className="w-5 h-5 text-[#f5f5f7]" strokeWidth={2.2} />
+                  <Check className="w-5 h-5 text-[#f0f7ff]" strokeWidth={2.2} />
                 ) : (
                   <Bookmark className="w-5 h-5" strokeWidth={1.8} />
                 )}
@@ -242,7 +242,7 @@ export const HeroShowcase: React.FC<HeroShowcaseProps> = ({
                     <span
                       className={`block h-[3px] rounded-full transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
                         isCurrent
-                          ? 'w-10 bg-[#f5f5f7]'
+                          ? 'w-10 bg-[#f0f7ff]'
                           : 'w-4 bg-white/30 group-hover:bg-white/60'
                       }`}
                     />

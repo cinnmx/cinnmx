@@ -116,7 +116,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
       <div className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 pb-8 border-b border-white/[0.08]">
           <div>
-            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#f5f5f7] leading-tight">
+            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#f0f7ff] leading-tight">
               {title}
             </h1>
             <p className="mt-2 text-[14.5px] sm:text-[15.5px] text-[#a1a1a6] max-w-2xl">
@@ -138,8 +138,8 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                   onClick={() => setSortMode(opt.id)}
                   className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[#2a2a2f] text-[#f5f5f7]'
-                      : 'text-[#86868b] hover:text-[#f5f5f7]'
+                      ? 'bg-[#2a2a2f] text-[#f0f7ff]'
+                      : 'text-[#86868b] hover:text-[#f0f7ff]'
                   }`}
                 >
                   {opt.label}
@@ -191,8 +191,8 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                 onClick={() => setSelectedGenre(genre)}
                 className={`px-4 py-2 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-[#f5f5f7] text-[#08080a]'
-                    : 'bg-[#161619] text-[#a1a1a6] hover:bg-[#222227] hover:text-[#f5f5f7]'
+                    ? 'bg-[#f0f7ff] text-[#06090f]'
+                    : 'bg-[#161619] text-[#a1a1a6] hover:bg-[#222227] hover:text-[#f0f7ff]'
                 }`}
               >
                 {label}
@@ -221,12 +221,12 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
           </div>
         ) : filteredItems.length === 0 ? (
           <div className="py-24 text-center">
-            <p className="text-lg font-medium text-[#f5f5f7]">{strings.browse.noMatches}</p>
+            <p className="text-lg font-medium text-[#f0f7ff]">{strings.browse.noMatches}</p>
             <p className="mt-2 text-sm text-[#86868b]">{strings.browse.noMatchesSub}</p>
             <button
               type="button"
               onClick={() => setSelectedGenre(ALL_TOKEN)}
-              className="mt-6 h-10 px-5 rounded-xl bg-[#f5f5f7] text-[#08080a] text-sm font-semibold hover:bg-white transition-colors cursor-pointer"
+              className="mt-6 h-10 px-5 rounded-xl bg-[#f0f7ff] text-[#06090f] text-sm font-semibold hover:bg-white transition-colors cursor-pointer"
             >
               {strings.browse.showAll}
             </button>
@@ -255,7 +255,7 @@ export const BrowseView: React.FC<BrowseViewProps> = ({
                   type="button"
                   onClick={onLoadMore}
                   disabled={loadingMore}
-                  className="h-11 px-8 rounded-xl bg-[#1c1c1f] hover:bg-[#28282d] border border-white/[0.1] text-[#f5f5f7] text-[14px] font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+                  className="h-11 px-8 rounded-xl bg-[#1c1c1f] hover:bg-[#28282d] border border-white/[0.1] text-[#f0f7ff] text-[14px] font-medium inline-flex items-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   {loadingMore && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>{loadingMore ? strings.browse.loadingMore : strings.browse.loadMore}</span>

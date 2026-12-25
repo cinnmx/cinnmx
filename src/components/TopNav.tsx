@@ -50,7 +50,7 @@ export const TopNav: React.FC<TopNavProps> = ({
     <header className="fixed top-0 inset-x-0 z-40 pointer-events-none">
       <div
         aria-hidden="true"
-        className={`absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#08080a]/75 via-[#08080a]/25 to-transparent transition-opacity duration-500 ${
+        className={`absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#06090f]/80 via-[#06090f]/30 to-transparent transition-opacity duration-500 ${
           isElevated ? 'opacity-0' : 'opacity-100'
         }`}
       />
@@ -77,7 +77,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             aria-label={`${strings.brandName}+ ${strings.nav.home}`}
           >
             {strings.brandName}
-            <span className="text-[#0a84ff] font-bold">+</span>
+            <span className="text-[#38bdf8] font-bold">+</span>
           </button>
 
           {/* Zone 2: Clean single-line text navigation links */}

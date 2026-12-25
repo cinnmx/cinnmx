@@ -208,13 +208,13 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                   setSelectedUid(null);
                   setActiveSeason('all');
                 }}
-                className="mb-3 min-h-[40px] px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] text-[13px] font-medium text-[#f5f5f7] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                className="mb-3 min-h-[40px] px-3.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] text-[13px] font-medium text-[#f0f7ff] inline-flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <BackArrow className="w-4 h-4" />
                 <span>{strings.download.backToLibrary}</span>
               </button>
             )}
-            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#f5f5f7]">
+            <h1 className="text-3xl sm:text-4xl lg:text-[42px] font-bold tracking-tight text-[#f0f7ff]">
               {selectedGroup ? selectedGroup.item.title : strings.download.pageTitle}
             </h1>
             <p className="mt-2 text-[14.5px] sm:text-[15.5px] text-[#a1a1a6]">
@@ -227,10 +227,10 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
           <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
             {totalUsedBytes > 0 && (
               <div className="h-10 px-3.5 rounded-xl bg-[#141418] border border-white/[0.08] text-[12.5px] text-[#c7c7cc] inline-flex items-center gap-2 tabular-nums">
-                <HardDrive className="w-4 h-4 text-[#0a84ff]" />
+                <HardDrive className="w-4 h-4 text-[#38bdf8]" />
                 <span>
                   {strings.download.storageUsed}:{' '}
-                  <strong className="text-[#f5f5f7]">{formatBytes(totalUsedBytes, lang)}</strong>
+                  <strong className="text-[#f0f7ff]">{formatBytes(totalUsedBytes, lang)}</strong>
                 </span>
               </div>
             )}
@@ -240,9 +240,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectMedia(selectedGroup.item)}
-                  className="h-10 px-4 rounded-xl bg-[#18181d] hover:bg-[#222229] border border-white/[0.08] text-[13px] font-medium text-[#f5f5f7] inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  className="h-10 px-4 rounded-xl bg-[#18181d] hover:bg-[#222229] border border-white/[0.08] text-[13px] font-medium text-[#f0f7ff] inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
-                  <ExternalLink className="w-4 h-4 text-[#0a84ff]" />
+                  <ExternalLink className="w-4 h-4 text-[#38bdf8]" />
                   <span>{strings.hero.details}</span>
                 </button>
                 <button
@@ -275,14 +275,14 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
             <div className="w-14 h-14 rounded-2xl bg-[#161619] border border-white/[0.08] flex items-center justify-center text-[#86868b] mb-5">
               <Download className="w-6 h-6" strokeWidth={1.6} />
             </div>
-            <h2 className="text-xl font-semibold text-[#f5f5f7]">{strings.download.emptyTitle}</h2>
+            <h2 className="text-xl font-semibold text-[#f0f7ff]">{strings.download.emptyTitle}</h2>
             <p className="mt-2 text-[14.5px] text-[#86868b] leading-relaxed">
               {strings.download.emptyDesc}
             </p>
             <button
               type="button"
               onClick={onExplore}
-              className="mt-7 h-11 px-7 rounded-xl bg-[#f5f5f7] hover:bg-white text-[#08080a] text-[14px] font-semibold transition-colors cursor-pointer"
+              className="mt-7 h-11 px-7 rounded-xl bg-[#f0f7ff] hover:bg-white text-[#06090f] text-[14px] font-semibold transition-colors cursor-pointer"
             >
               {strings.watchlist.explore}
             </button>
@@ -293,7 +293,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
             {/* Series Overview Banner Card */}
             <div className="p-4 sm:p-5 rounded-2xl bg-[#111115] border border-white/[0.08] flex flex-col sm:flex-row gap-4 sm:items-center justify-between">
               <div className="flex items-center gap-4 min-w-0">
-                <div className="w-16 sm:w-20 aspect-[2/3] rounded-xl overflow-hidden bg-[#1a1a20] shrink-0 ring-1 ring-white/[0.08]">
+                <div className="w-16 sm:w-20 aspect-[2/3] rounded-xl overflow-hidden bg-[#121c2c] shrink-0 ring-1 ring-white/[0.08]">
                   <MediaImage
                     src={selectedGroup.posterSrc}
                     fallbackSrc={selectedGroup.item.backdrop}
@@ -302,7 +302,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                   />
                 </div>
                 <div className="min-w-0">
-                  <h2 dir="auto" className="text-lg sm:text-xl font-bold text-[#f5f5f7] truncate">
+                  <h2 dir="auto" className="text-lg sm:text-xl font-bold text-[#f0f7ff] truncate">
                     {selectedGroup.item.title}
                   </h2>
                   <p className="mt-1 text-[13px] text-[#a1a1a6] tabular-nums">
@@ -329,7 +329,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                       selectedGroup.records[0];
                     if (firstDone) onPlayOffline(firstDone);
                   }}
-                  className="min-h-[44px] px-5 rounded-xl bg-[#f5f5f7] hover:bg-white text-[#08080a] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 shrink-0 transition-colors cursor-pointer"
+                  className="min-h-[44px] px-5 rounded-xl bg-[#f0f7ff] hover:bg-white text-[#06090f] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 shrink-0 transition-colors cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-current" />
                   <span>{strings.download.watchOffline}</span>
@@ -345,8 +345,8 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                   onClick={() => setActiveSeason('all')}
                   className={`h-10 px-4 rounded-xl text-[13px] font-medium shrink-0 border transition-colors cursor-pointer ${
                     activeSeason === 'all'
-                      ? 'bg-[#0a84ff]/15 border-[#0a84ff] text-[#f5f5f7]'
-                      : 'bg-[#141418] border-white/[0.08] text-[#a1a1a6] hover:text-[#f5f5f7]'
+                      ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-[#f0f7ff]'
+                      : 'bg-[#141418] border-white/[0.08] text-[#a1a1a6] hover:text-[#f0f7ff]'
                   }`}
                 >
                   {strings.browse.all} ({selectedGroup.records.length})
@@ -361,8 +361,8 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                       onClick={() => setActiveSeason(sNum)}
                       className={`h-10 px-4 rounded-xl text-[13px] font-medium shrink-0 border tabular-nums transition-colors cursor-pointer ${
                         active
-                          ? 'bg-[#0a84ff]/15 border-[#0a84ff] text-[#f5f5f7]'
-                          : 'bg-[#141418] border-white/[0.08] text-[#a1a1a6] hover:text-[#f5f5f7]'
+                          ? 'bg-[#38bdf8]/15 border-[#38bdf8] text-[#f0f7ff]'
+                          : 'bg-[#141418] border-white/[0.08] text-[#a1a1a6] hover:text-[#f0f7ff]'
                       }`}
                     >
                       {formatSeasonLabel(sNum, lang)} ({count})
@@ -398,12 +398,12 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                 return (
                   <article
                     key={rec.id}
-                    className="p-3.5 rounded-2xl bg-[#121216] border border-white/[0.08] hover:border-white/[0.15] flex items-center gap-3.5 transition-colors"
+                    className="p-3.5 rounded-2xl bg-[#0d1420] border border-white/[0.08] hover:border-white/[0.15] flex items-center gap-3.5 transition-colors"
                   >
                     <button
                       type="button"
                       onClick={() => (isCompleted ? onPlayOffline(rec) : onResume(rec.id))}
-                      className="relative w-28 sm:w-32 aspect-video rounded-xl overflow-hidden bg-[#1a1a20] shrink-0 cursor-pointer group"
+                      className="relative w-28 sm:w-32 aspect-video rounded-xl overflow-hidden bg-[#121c2c] shrink-0 cursor-pointer group"
                     >
                       <MediaImage
                         src={rec.posterDataUrl || rec.item.backdrop || rec.item.poster}
@@ -412,7 +412,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute inset-0 bg-black/35 flex items-center justify-center">
-                        <span className="w-8 h-8 rounded-full bg-[#f5f5f7] text-[#08080a] flex items-center justify-center shadow">
+                        <span className="w-8 h-8 rounded-full bg-[#f0f7ff] text-[#06090f] flex items-center justify-center shadow">
                           <Play className="w-3.5 h-3.5 fill-current mr-[-1px]" />
                         </span>
                       </div>
@@ -420,7 +420,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
-                        <p dir="auto" className="text-[14.5px] font-semibold text-[#f5f5f7] truncate">
+                        <p dir="auto" className="text-[14.5px] font-semibold text-[#f0f7ff] truncate">
                           {formatSeasonLabel(rec.season ?? 1, lang)} · {strings.detail.episodeWord}{' '}
                           {rec.episode ?? 1}
                         </p>
@@ -446,7 +446,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         {speedText && (
                           <>
                             <span>·</span>
-                            <span className="text-[#0a84ff]">{speedText}</span>
+                            <span className="text-[#38bdf8]">{speedText}</span>
                           </>
                         )}
                       </div>
@@ -460,7 +460,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                                   ? 'bg-[#ff453a]'
                                   : rec.status === 'paused'
                                   ? 'bg-[#ffd60a]'
-                                  : 'bg-[#0a84ff]'
+                                  : 'bg-[#38bdf8]'
                               }`}
                               style={{ width: `${Math.max(4, pct)}%` }}
                             />
@@ -480,7 +480,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onPlayOffline(rec)}
-                            className="min-h-[38px] px-3.5 rounded-xl bg-[#f5f5f7] hover:bg-white text-[#08080a] text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            className="min-h-[38px] px-3.5 rounded-xl bg-[#f0f7ff] hover:bg-white text-[#06090f] text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
                             <WifiOff className="w-3.5 h-3.5" />
                             <span>{strings.download.watchOffline}</span>
@@ -489,7 +489,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onPause(rec.id)}
-                            className="min-h-[38px] px-3 rounded-xl bg-white/[0.1] hover:bg-white/[0.16] text-[#f5f5f7] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            className="min-h-[38px] px-3 rounded-xl bg-white/[0.1] hover:bg-white/[0.16] text-[#f0f7ff] text-[12px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
                             {rec.status === 'resolving' ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -502,7 +502,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onResume(rec.id)}
-                            className="min-h-[38px] px-3 rounded-xl bg-[#0a84ff] hover:bg-[#1a8cff] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                            className="min-h-[38px] px-3 rounded-xl bg-[#38bdf8] hover:bg-[#1a8cff] text-white text-[12px] font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
                           >
                             {rec.status === 'error' ? (
                               <RotateCcw className="w-3.5 h-3.5" />
@@ -520,7 +520,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onRemove(rec.id)}
-                          className="min-h-[38px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-[#a1a1a6] hover:text-[#f5f5f7] text-[12px] transition-colors cursor-pointer"
+                          className="min-h-[38px] px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-[#a1a1a6] hover:text-[#f0f7ff] text-[12px] transition-colors cursor-pointer"
                         >
                           {strings.download.remove}
                         </button>
@@ -563,7 +563,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                         setActiveSeason('all');
                       }
                     }}
-                    className="relative aspect-[2/3] w-full bg-[#1a1a20] overflow-hidden cursor-pointer text-start"
+                    className="relative aspect-[2/3] w-full bg-[#121c2c] overflow-hidden cursor-pointer text-start"
                   >
                     <MediaImage
                       src={group.posterSrc}
@@ -575,15 +575,15 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
 
                     {/* Top status indicator */}
                     <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-2">
-                      <span className="px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-md text-[11px] font-medium text-[#f5f5f7] inline-flex items-center gap-1 tabular-nums">
+                      <span className="px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-md text-[11px] font-medium text-[#f0f7ff] inline-flex items-center gap-1 tabular-nums">
                         {group.isSingleMovie ? (
                           <>
-                            <Film className="w-3 h-3 text-[#0a84ff]" />
+                            <Film className="w-3 h-3 text-[#38bdf8]" />
                             <span>{firstRec.quality}</span>
                           </>
                         ) : (
                           <>
-                            <Layers className="w-3 h-3 text-[#0a84ff]" />
+                            <Layers className="w-3 h-3 text-[#38bdf8]" />
                             <span>
                               {group.completedCount}/{group.records.length}
                             </span>
@@ -596,7 +596,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                           <CheckCircle2 className="w-3.5 h-3.5" />
                         </span>
                       ) : group.activeCount > 0 ? (
-                        <span className="px-2 py-0.5 rounded-md bg-[#0a84ff] text-[11px] font-semibold text-white tabular-nums">
+                        <span className="px-2 py-0.5 rounded-md bg-[#38bdf8] text-[11px] font-semibold text-white tabular-nums">
                           {pct}%
                         </span>
                       ) : null}
@@ -604,7 +604,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
 
                     {/* Center Play affordance for completed movie or series */}
                     <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                      <span className="w-11 h-11 rounded-full bg-[#f5f5f7] text-[#08080a] flex items-center justify-center shadow-xl">
+                      <span className="w-11 h-11 rounded-full bg-[#f0f7ff] text-[#06090f] flex items-center justify-center shadow-xl">
                         <Play className="w-5 h-5 fill-current mr-[-1px]" />
                       </span>
                     </div>
@@ -641,7 +641,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                               group.hasError
                                 ? 'bg-[#ff453a]'
                                 : group.activeCount > 0
-                                ? 'bg-[#0a84ff]'
+                                ? 'bg-[#38bdf8]'
                                 : 'bg-[#ffd60a]'
                             }`}
                             style={{ width: `${Math.max(6, pct)}%` }}
@@ -663,7 +663,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onPlayOffline(firstRec)}
-                              className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-[#f5f5f7] hover:bg-white text-[#08080a] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                              className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-[#f0f7ff] hover:bg-white text-[#06090f] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                             >
                               <WifiOff className="w-3.5 h-3.5" />
                               <span className="truncate">{strings.download.watchOffline}</span>
@@ -672,7 +672,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onPause(firstRec.id)}
-                              className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-white/[0.1] hover:bg-white/[0.16] text-[#f5f5f7] text-[12px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                              className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-white/[0.1] hover:bg-white/[0.16] text-[#f0f7ff] text-[12px] font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                             >
                               <Pause className="w-3.5 h-3.5" />
                               <span>{strings.download.pause}</span>
@@ -681,7 +681,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onResume(firstRec.id)}
-                              className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-[#0a84ff] hover:bg-[#1a8cff] text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                              className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-[#38bdf8] hover:bg-[#1a8cff] text-white text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                               <span>
@@ -699,9 +699,9 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                             setSelectedUid(group.uid);
                             setActiveSeason('all');
                           }}
-                          className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-white/[0.09] hover:bg-white/[0.16] text-[#f5f5f7] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          className="flex-1 min-h-[38px] px-2.5 rounded-xl bg-white/[0.09] hover:bg-white/[0.16] text-[#f0f7ff] text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
-                          <Layers className="w-3.5 h-3.5 text-[#0a84ff]" />
+                          <Layers className="w-3.5 h-3.5 text-[#38bdf8]" />
                           <span className="truncate">{strings.detail.episodes}</span>
                         </button>
                       )}

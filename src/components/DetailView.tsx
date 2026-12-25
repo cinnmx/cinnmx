@@ -289,7 +289,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={current.title}
-      className="fixed inset-0 z-50 bg-[#08080a] overflow-y-auto overscroll-contain"
+      className="fixed inset-0 z-50 bg-[#06090f] overflow-y-auto overscroll-contain"
     >
       {/* Floating frosted top back bar */}
       <div className="sticky top-0 z-30 pointer-events-none">
@@ -297,7 +297,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="pointer-events-auto h-10 px-4 rounded-full apple-glass border border-white/[0.12] text-[13.5px] font-medium text-[#f5f5f7] hover:bg-white/20 inline-flex items-center gap-2 transition-colors cursor-pointer"
+            className="pointer-events-auto h-10 px-4 rounded-full apple-glass border border-white/[0.12] text-[13.5px] font-medium text-[#f0f7ff] hover:bg-white/20 inline-flex items-center gap-2 transition-colors cursor-pointer"
           >
             {lang === 'en' ? (
               <ArrowLeft className="w-4 h-4" />
@@ -311,7 +311,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
             type="button"
             onClick={onClose}
             aria-label={strings.detail.close}
-            className="pointer-events-auto w-10 h-10 rounded-full apple-glass border border-white/[0.12] text-[#f5f5f7] hover:bg-white/20 inline-flex items-center justify-center transition-colors cursor-pointer"
+            className="pointer-events-auto w-10 h-10 rounded-full apple-glass border border-white/[0.12] text-[#f0f7ff] hover:bg-white/20 inline-flex items-center justify-center transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -329,12 +329,12 @@ export const DetailView: React.FC<DetailViewProps> = ({
             className="w-full h-full"
             imgClassName="object-cover object-center sm:object-[center_20%]"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#08080a] via-[#08080a]/55 to-black/35" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#06090f] via-[#06090f]/55 to-black/35" />
           <div
             className={`absolute inset-0 ${
               lang === 'en'
-                ? 'bg-gradient-to-r from-[#08080a]/90 via-[#08080a]/35 to-transparent'
-                : 'bg-gradient-to-l from-[#08080a]/90 via-[#08080a]/35 to-transparent'
+                ? 'bg-gradient-to-r from-[#06090f]/90 via-[#06090f]/35 to-transparent'
+                : 'bg-gradient-to-l from-[#06090f]/90 via-[#06090f]/35 to-transparent'
             }`}
           />
         </div>
@@ -352,12 +352,12 @@ export const DetailView: React.FC<DetailViewProps> = ({
               title={current.title}
               as="h1"
               className="max-h-16 sm:max-h-24 lg:max-h-28 max-w-[270px] sm:max-w-[420px]"
-              headingClassName="text-3xl sm:text-5xl font-bold tracking-tight text-[#f5f5f7] leading-[1.1] text-balance"
+              headingClassName="text-3xl sm:text-5xl font-bold tracking-tight text-[#f0f7ff] leading-[1.1] text-balance"
             />
 
             <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] sm:text-[14.5px] text-[#d1d1d6] tabular-nums">
               {showRatings && current.rating !== null && (
-                <span className="inline-flex items-center gap-1 font-semibold text-[#f5f5f7]">
+                <span className="inline-flex items-center gap-1 font-semibold text-[#f0f7ff]">
                   <Star className="w-3.5 h-3.5 fill-[#f5c518] text-[#f5c518]" aria-hidden="true" />
                   {current.rating.toFixed(1)}
                 </span>
@@ -401,7 +401,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setExpandedOverview((v) => !v)}
-                  className="mt-1.5 text-[13px] font-medium text-[#a1a1a6] hover:text-[#f5f5f7] transition-colors cursor-pointer"
+                  className="mt-1.5 text-[13px] font-medium text-[#a1a1a6] hover:text-[#f0f7ff] transition-colors cursor-pointer"
                 >
                   {expandedOverview ? strings.detail.showLess : strings.detail.readMore}
                 </button>
@@ -413,7 +413,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
               <button
                 type="button"
                 onClick={() => handlePrimaryPlay(false)}
-                className="h-12 px-7 rounded-xl bg-[#f5f5f7] hover:bg-white active:scale-[0.98] text-[#08080a] text-[15px] font-semibold inline-flex items-center gap-2.5 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-12 px-7 rounded-xl bg-[#f0f7ff] hover:bg-white active:scale-[0.98] text-[#06090f] text-[15px] font-semibold inline-flex items-center gap-2.5 transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>{primaryPlayLabel}</span>
@@ -440,7 +440,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                     seasons,
                   })
                 }
-                className="h-12 px-5 rounded-xl apple-glass-button text-[#f5f5f7] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-12 px-5 rounded-xl apple-glass-button text-[#f0f7ff] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Download className="w-4 h-4" />
                 <span>{strings.detail.download}</span>
@@ -456,7 +456,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                       seasons,
                     })
                   }
-                  className="h-12 px-5 rounded-xl apple-glass-button text-[#f5f5f7] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="h-12 px-5 rounded-xl apple-glass-button text-[#f0f7ff] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Layers className="w-4 h-4" />
                   <span>{strings.detail.downloadSeason}</span>
@@ -467,7 +467,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setTrailerOpen(true)}
-                  className="h-12 px-5 rounded-xl apple-glass-button text-[#f5f5f7] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="h-12 px-5 rounded-xl apple-glass-button text-[#f0f7ff] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Film className="w-4 h-4" />
                   <span>{strings.detail.trailer}</span>
@@ -477,7 +477,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleWatchlist(current)}
-                className="h-12 px-5 rounded-xl apple-glass-button text-[#f5f5f7] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-12 px-5 rounded-xl apple-glass-button text-[#f0f7ff] text-[14.5px] font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {inWatchlist ? (
                   <>
@@ -497,10 +497,10 @@ export const DetailView: React.FC<DetailViewProps> = ({
                 onClick={handleCopyLink}
                 title={strings.detail.copyLink}
                 aria-label={strings.detail.copyLink}
-                className="h-12 px-4 rounded-xl apple-glass-button text-[#f5f5f7] text-[13.5px] font-medium inline-flex items-center gap-2 shrink-0 cursor-pointer"
+                className="h-12 px-4 rounded-xl apple-glass-button text-[#f0f7ff] text-[13.5px] font-medium inline-flex items-center gap-2 shrink-0 cursor-pointer"
               >
                 {copiedRecently ? (
-                  <Check className="w-4 h-4 text-[#0a84ff]" />
+                  <Check className="w-4 h-4 text-[#38bdf8]" />
                 ) : (
                   <Copy className="w-4 h-4" />
                 )}
@@ -512,7 +512,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                 onClick={handleShare}
                 aria-label={strings.detail.share}
                 title={strings.detail.share}
-                className="h-12 w-12 rounded-xl apple-glass-button text-[#f5f5f7] inline-flex items-center justify-center shrink-0 cursor-pointer"
+                className="h-12 w-12 rounded-xl apple-glass-button text-[#f0f7ff] inline-flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <Share2 className="w-4 h-4" />
               </button>
@@ -527,7 +527,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
           <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12 pt-4">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-5 border-b border-white/[0.08]">
               <div>
-                <h2 className="text-[21px] sm:text-[24px] font-semibold tracking-tight text-[#f5f5f7]">
+                <h2 className="text-[21px] sm:text-[24px] font-semibold tracking-tight text-[#f0f7ff]">
                   {strings.detail.episodes}
                 </h2>
                 {totalEpisodes > 0 && (
@@ -549,9 +549,9 @@ export const DetailView: React.FC<DetailViewProps> = ({
                         seasons,
                       })
                     }
-                    className="h-9 px-3.5 rounded-lg bg-[#0a84ff]/15 hover:bg-[#0a84ff]/25 border border-[#0a84ff]/35 text-[#f5f5f7] text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    className="h-9 px-3.5 rounded-lg bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 border border-[#38bdf8]/35 text-[#f0f7ff] text-[12.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5 text-[#0a84ff]" />
+                    <Download className="w-3.5 h-3.5 text-[#38bdf8]" />
                     <span>{strings.detail.downloadSeason}</span>
                   </button>
                 )}
@@ -573,8 +573,8 @@ export const DetailView: React.FC<DetailViewProps> = ({
                           onClick={() => setSelectedSeason(group.season)}
                           className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums cursor-pointer ${
                             active
-                              ? 'bg-[#f5f5f7] text-[#08080a]'
-                              : 'bg-[#161619] text-[#a1a1a6] hover:bg-[#222227] hover:text-[#f5f5f7]'
+                              ? 'bg-[#f0f7ff] text-[#06090f]'
+                              : 'bg-[#161619] text-[#a1a1a6] hover:bg-[#222227] hover:text-[#f0f7ff]'
                           }`}
                         >
                           {formatSeasonLabel(group.season, lang)}
@@ -619,12 +619,12 @@ export const DetailView: React.FC<DetailViewProps> = ({
                             handleEpisodePlay(ep);
                           }
                         }}
-                        className="w-full text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0a84ff] rounded-xl"
+                        className="w-full text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] rounded-xl"
                       >
                         <div
                           className={`relative aspect-video rounded-xl overflow-hidden bg-[#141417] ring-1 transition-all duration-300 ease-out group-hover:scale-[1.02] ${
                             isCurrentResume
-                              ? 'ring-[#0a84ff]/80'
+                              ? 'ring-[#38bdf8]/80'
                               : 'ring-white/[0.08] group-hover:ring-white/[0.22]'
                           }`}
                         >
@@ -637,7 +637,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                           <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent opacity-65 group-hover:opacity-90 transition-opacity" />
 
                           <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                            <span className="w-11 h-11 rounded-full bg-[#f5f5f7] text-[#08080a] flex items-center justify-center shadow-lg">
+                            <span className="w-11 h-11 rounded-full bg-[#f0f7ff] text-[#06090f] flex items-center justify-center shadow-lg">
                               <Play className="w-4 h-4 fill-current mr-[-1px]" />
                             </span>
                           </div>
@@ -672,7 +672,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                             {isWatched && (
                               <span
                                 aria-label="Watched"
-                                className="text-[#f5f5f7]/90 drop-shadow"
+                                className="text-[#f0f7ff]/90 drop-shadow"
                               >
                                 <CheckCircle2 className="w-4 h-4" />
                               </span>
@@ -682,7 +682,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
 
                         <div className="mt-3 px-0.5">
                           <div className="flex items-center gap-1.5 text-[12px] text-[#86868b] tabular-nums">
-                            <span className={isCurrentResume ? 'text-[#0a84ff] font-medium' : ''}>
+                            <span className={isCurrentResume ? 'text-[#38bdf8] font-medium' : ''}>
                               {strings.detail.episodeWord} {ep.number}
                             </span>
                             {epDuration && (
@@ -700,7 +700,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                           </div>
                           <h3
                             dir="auto"
-                            className="mt-1 text-[14.5px] font-medium text-[#f5f5f7] truncate group-hover:text-white"
+                            className="mt-1 text-[14.5px] font-medium text-[#f0f7ff] truncate group-hover:text-white"
                           >
                             {ep.title}
                           </h3>
@@ -724,7 +724,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePrimaryPlay(false)}
-                  className="mt-4 h-10 px-6 rounded-xl bg-[#f5f5f7] text-[#08080a] text-[13.5px] font-semibold hover:bg-white transition-colors cursor-pointer"
+                  className="mt-4 h-10 px-6 rounded-xl bg-[#f0f7ff] text-[#06090f] text-[13.5px] font-semibold hover:bg-white transition-colors cursor-pointer"
                 >
                   {strings.detail.playFirstEpisode}
                 </button>
@@ -736,7 +736,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
         {/* Cast & Crew */}
         {detail && detail.cast.length > 0 && (
           <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
-            <h2 className="text-[20px] sm:text-[22px] font-semibold tracking-tight text-[#f5f5f7] mb-5">
+            <h2 className="text-[20px] sm:text-[22px] font-semibold tracking-tight text-[#f0f7ff] mb-5">
               {current.kind === 'anime' ? strings.detail.characters : strings.detail.cast}
             </h2>
             <div className="flex gap-5 overflow-x-auto no-scrollbar pb-2">
@@ -766,7 +766,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                     </div>
                     <p
                       dir="auto"
-                      className="mt-2.5 text-[13px] font-medium text-[#f5f5f7] line-clamp-1"
+                      className="mt-2.5 text-[13px] font-medium text-[#f0f7ff] line-clamp-1"
                     >
                       {person.name}
                     </p>
@@ -785,20 +785,20 @@ export const DetailView: React.FC<DetailViewProps> = ({
         {/* About section */}
         <section className="max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-12">
           <div className="pt-8 border-t border-white/[0.08]">
-            <h2 className="text-[19px] font-semibold text-[#f5f5f7] mb-5">
+            <h2 className="text-[19px] font-semibold text-[#f0f7ff] mb-5">
               {strings.detail.aboutWork}
             </h2>
             <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6 text-[13.5px]">
               {localizedGenres.length > 0 && (
                 <div>
                   <dt className="text-[#86868b] mb-1">{strings.detail.genre}</dt>
-                  <dd className="text-[#f5f5f7] font-medium">{localizedGenres.join(' · ')}</dd>
+                  <dd className="text-[#f0f7ff] font-medium">{localizedGenres.join(' · ')}</dd>
                 </div>
               )}
               {current.year && (
                 <div>
                   <dt className="text-[#86868b] mb-1">{strings.detail.releaseYear}</dt>
-                  <dd className="text-[#f5f5f7] font-medium tabular-nums">{current.year}</dd>
+                  <dd className="text-[#f0f7ff] font-medium tabular-nums">{current.year}</dd>
                 </div>
               )}
               {runtimeText && (
@@ -806,13 +806,13 @@ export const DetailView: React.FC<DetailViewProps> = ({
                   <dt className="text-[#86868b] mb-1">
                     {current.isFeatureFilm ? strings.detail.duration : strings.detail.avgEpisode}
                   </dt>
-                  <dd className="text-[#f5f5f7] font-medium tabular-nums">{runtimeText}</dd>
+                  <dd className="text-[#f0f7ff] font-medium tabular-nums">{runtimeText}</dd>
                 </div>
               )}
               {localizedLang && (
                 <div>
                   <dt className="text-[#86868b] mb-1">{strings.detail.originalLang}</dt>
-                  <dd className="text-[#f5f5f7] font-medium">{localizedLang}</dd>
+                  <dd className="text-[#f0f7ff] font-medium">{localizedLang}</dd>
                 </div>
               )}
               {(current.network || (detail?.directors && detail.directors.length > 0)) && (
@@ -820,7 +820,7 @@ export const DetailView: React.FC<DetailViewProps> = ({
                   <dt className="text-[#86868b] mb-1">
                     {current.isFeatureFilm ? strings.detail.director : strings.detail.production}
                   </dt>
-                  <dd dir="auto" className="text-[#f5f5f7] font-medium">
+                  <dd dir="auto" className="text-[#f0f7ff] font-medium">
                     {current.isFeatureFilm
                       ? detail?.directors.join(', ')
                       : current.network || detail?.directors.join(', ')}
