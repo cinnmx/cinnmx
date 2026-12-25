@@ -1,13 +1,29 @@
 # Developer-only one-command Windows .exe builder for Cinezo+ (Tauri v2)
-# Usage (from repo root): powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1
-# Usage (remote): irm https://raw.githubusercontent.com/<USER>/<REPO>/main/scripts/build-exe.ps1 | iex
+# Local:  powershell -ExecutionPolicy Bypass -File scripts\build-exe.ps1
+# Remote: irm https://raw.githubusercontent.com/cinnmx/cinnmx/main/scripts/build-exe.ps1 | iex
 
 $ErrorActionPreference = "Stop"
+$RepoUrl = "https://github.com/cinnmx/cinnmx.git"
+$RepoDir = "cinnmx"
 
 Write-Host "==> Checking prerequisites..." -ForegroundColor Cyan
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     throw "Node.js (>= 18) is required. Install from https://nodejs.org/"
+}
+
+if (-not (Test-Path "package.json") -or -not (Test-Path "src-tauri")) {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+        throw "Git is required when running remotely. Install from https://git-scm.com/"
+    }
+    if (Test-Path "$RepoDir\.git") {
+        Write-Host "==> Updating existing repository ($RepoDir)..." -ForegroundColor Cyan
+        git -C $RepoDir pull --ff-only
+    } else {
+        Write-Host "==> Cloning $RepoUrl..." -ForegroundColor Cyan
+        git clone $RepoUrl $RepoDir
+    }
+    Set-Location $RepoDir
 }
 
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
